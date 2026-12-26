@@ -9,9 +9,6 @@
     "4a2184cbffbeeb19060e06c82fb04c70bb0952a1fdc9841a2faea750e4874cfa": {
       "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-ssh@sha256:804ec40994ef81ade78091126918bf3c52f3996ec669702f265f96616f2445d8"
     },
-    "58051f458a4a9224a3cf6c72c56defc78be6799f654a362407bcce3c7c2fd969": {
-      "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-pi-common@sha256:e46057e3283e35372abda6ec6c2719b0f271da5cd8967fb2c3f7a0abaa3bdeb6"
-    },
     "6a8758f0a89ca5cc749dd269c34ae94db1660b97a3cb7fdd6b3c77d9f520de61": {
       "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-controller-claude@sha256:e20f78d9b3b052bc153b17d43d1b46c2fa00ce0fab6a95f4925b5ff7259670e2"
     },
@@ -24,6 +21,9 @@
     "85a2b74fa2f05b9a7ae5f91108a599859c3b83f8fd10459bd87de199bc2c4a7c": {
       "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-inference@sha256:5020054fa74e731b4a61d924d4316d01f3a710de2571895604ea038e6f2620bf"
     },
+    "898e8440574b9b8cec1d01f77815560f15989ee92cf1282ba4926f4c37a8f218": {
+      "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-pi-stock@sha256:fe85bf2297d1eb5ded93f53816e29b9dbd5f85e5a931c193d970387034d3eb12"
+    },
     "ab5dad8a173cfde0cd0d36b3d4be8563cddcc6dc8e5a04fcd683cf7e6d8edac3": {
       "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-gateway@sha256:37543892268b2716b0d1157a5ee1d52de3b391630b9746a2490e54fd1c6e5ee7"
     },
@@ -33,8 +33,8 @@
     "dbd12eec17d7454d188f3a0c3a69bc9a9b7e6171e83a3957c5cfcea1dd818534": {
       "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-native-common@sha256:3678f20c18c1a0af9187079e48be0f0ffa49b4a3455d1fcce7624d2c9129c8a7"
     },
-    "f84923f82b80a645f760bee2371174855ca3b5e91318e6b9036020084a8202f4": {
-      "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-pi-stock@sha256:7e56e00c6f3daac63c33db0898ddb397e7ce649f53992e419bcb1692753a5073"
+    "e7101d9b6c40837ea378730aba5b01143793c7c62bfed216e48d3df6b8476789": {
+      "linux/amd64": "docker.io/kyuz0/ai-sandbox-factory-pi-common@sha256:c691973ac8e047cb67aed55db62c795bccb6d6cf1383ef8152a707868a3d856b"
     }
   },
   "version": 1

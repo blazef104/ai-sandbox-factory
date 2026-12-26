@@ -100,7 +100,7 @@ def check(output, unrestricted=False):
                     for label, value in (('Memory limit', '4g'), ('Local model ports', str(server.server_port))):
                         page.get_by_label(label, exact=True).fill(value)
                     for label, value in (('Container profile', 'base'), ('Container engine', 'podman'),
-                                         ('Image setup', 'prebuilt'), ('Network mode', 'allowlist'), ('Editor', 'browser')):
+                                         ('Image setup', 'prebuilt'), ('Network mode', 'allowlist'), ('Open with', 'browser')):
                         page.get_by_role('combobox', name=label, exact=True).select_option(value)
                     page.get_by_label('Browser tools', exact=True).uncheck()
                     network = page.get_by_label('Network mode', exact=True)
