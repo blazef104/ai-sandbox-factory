@@ -36,8 +36,9 @@ OPTION_POLICY = {
         'website_groups', 'communications', 'knowledge_embedding', 'knowledge_embedding_provider',
         'knowledge_embedding_url', 'knowledge_embedding_model', 'voice_input', 'voice_input_port',
         'voice_input_model', 'voice_input_language', 'voice_input_source', 'voice_input_url',
-        'voice_output', 'voice_output_source', 'voice_output_port', 'voice_output_model', 'voice_output_voice'}),
-    'recipient': frozenset({'git_identity'}),
+        'voice_output', 'voice_output_source', 'voice_output_port', 'voice_output_model', 'voice_output_voice',
+        'image_generation', 'image_port', 'image_model'}),
+    'recipient': frozenset({'git_identity', 'hermes_hosted_connectors'}),
     'without_keys': frozenset({'web_access'}),
 }
 SHARED_FIELDS = tuple(sorted(FIELD_POLICY['choice']))
@@ -74,6 +75,7 @@ def local_copy(config, state):
         value['extra_skills'] = copy.deepcopy(config['extra_skills'])
     value['working_directory'] = '.'
     value['options']['approval_model'] = 'current'
+    value['options']['hermes_hosted_connectors'] = False
     from . import voice_input
     from . import voice_output
     if voice_output.hosted(config):
@@ -98,6 +100,7 @@ def portable(config, state):
         value['allowlist'] = ''
     value['editor'] = {key: value['editor'][key] for key in ('mode', 'allow_uploads')}
     value['options']['git_identity'] = None
+    value['options']['hermes_hosted_connectors'] = False
     for row in value['options']['web_access']['providers'].values():
         row['has_key'] = False
     if config.get('extra_folders'):
@@ -158,6 +161,8 @@ def validate_portable(value, requirements, inputs=None):
     selected = options(value.get('options'))
     if requirements.get('knowledge_embedding', False) is not (selected['knowledge_embedding'] == 'local'):
         raise ValueError('Legacy local document search needs a replacement embedding choice on import.')
+    if selected['hermes_hosted_connectors']:
+        raise ValueError('Enable Nous-hosted connectors on the receiving Hermes sandbox after import.')
     if selected['git_identity'] or any(row['has_key'] for row in selected['web_access']['providers'].values()):
         raise ValueError('Exported settings must not contain a Git author or saved search-key assignments.')
     editor = value.get('editor', {})

@@ -14,6 +14,9 @@ NETWORK_MODE_LABEL = 'Network mode'
 NETWORK_MODES = (('Restricted — only allowed destinations', 'allowlist'),
                  ('Unrestricted — ordinary container network', 'unrestricted'))
 WEB_SEARCH_LABEL = 'Web Search'
+HERMES_HOSTED_LABEL = 'Allow Nous-hosted connectors'
+HERMES_HOSTED_HELP = ('Lets Hermes request account access through Nous, including Gmail. '
+                      'Local MCP servers work with this off. Turning it off does not revoke previous grants.')
 LOCAL_MODELS_LABEL = 'Local models'
 HOSTED_PROVIDERS_LABEL = 'Built-in hosted providers'
 PROVIDER_PLUGINS_LABEL = 'Provider plugins'

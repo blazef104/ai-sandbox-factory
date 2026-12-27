@@ -93,6 +93,7 @@ class PrimaryAgentsUI(unittest.TestCase):
             self.assertTrue(review.query_one('#hosted-section').display)
             self.assertFalse(review.query_one('#agent-section').display)
             self.assertFalse(review.query('#voice-enabled'))
+            self.assertFalse(review.query('#image-section'))
             self.assertFalse(review.query('#web-enabled'))
             browser = review.query_one('#primary-browser', Checkbox)
             self.assertTrue(browser.value)
@@ -131,6 +132,9 @@ class PrimaryAgentsUI(unittest.TestCase):
             self.assertFalse(review.query('#primary-auth'))
             self.assertTrue(review.query_one('#hosted-section').display)
             self.assertFalse(review.query_one('#agent-section').display)
+            hosted = review.query_one('#hermes-hosted-connectors', Checkbox)
+            self.assertFalse(hosted.value)
+            hosted.value = True
             self.assertFalse(review.query_one('#hermes-read-pages').display)
             review.query_one('#web-enabled', Checkbox).value = True
             await pilot.pause()
@@ -174,6 +178,28 @@ class PrimaryAgentsUI(unittest.TestCase):
                 await wait_for(pilot, lambda: voice.query_one('#voice-model', Input).value == 'synthetic-asr')
             voice.collapsed = True
             await settle_scroll(pilot, voice, form)
+            images = review.query_one('#image-section', Collapsible)
+            self.assertTrue(images.collapsed)
+            self.assertFalse(review.collect()[0]['options']['image_generation'])
+            images.collapsed = False
+            switch = images.query_one('#image-enabled', Checkbox)
+            switch.focus()
+            await settle_scroll(pilot, images, form)
+            await pilot.press('space')
+            images.query_one('#image-port', Input).value = '9123'
+            find = images.query_one('#find-image-model', Button)
+            await wait_for(pilot, lambda: not find.disabled)
+            find.focus()
+            await settle_scroll(pilot, images, form)
+            self.assertTrue(form.region.contains_region(find.region))
+            with patch('ai_sandbox_factory.image_generation.discover', return_value={'models': ['fixture-image']}):
+                await pilot.press('enter')
+                choice = images.query_one('#pick-image-model', Select)
+                await wait_for(pilot, lambda: choice.display)
+                choice.value = 'fixture-image'
+                await wait_for(pilot, lambda: images.query_one('#image-model', Input).value == 'fixture-image')
+            images.collapsed = True
+            await settle_scroll(pilot, images, form)
             review.query_one('#local-models', Checkbox).value = True
             review.query_one('#model-ports', Input).value = '8000'
             await pilot.pause()
@@ -183,8 +209,11 @@ class PrimaryAgentsUI(unittest.TestCase):
             self.assertIn('local-model.internal:8000', draft['allowlist'])
             self.assertTrue(draft['options']['web_access']['enabled'])
             self.assertTrue(draft['options']['hermes_read_pages'])
+            self.assertTrue(draft['options']['hermes_hosted_connectors'])
             self.assertEqual(draft['options']['voice_input_model'], 'synthetic-asr')
             self.assertIn('local-model.internal:8081', draft['allowlist'])
+            self.assertIn('local-model.internal:9123', draft['allowlist'])
+            self.assertEqual(draft['options']['image_model'], 'fixture-image')
             self.assertEqual(keys, {'tavily': 'synthetic-tavily'})
 
     async def test_create_and_review_native_agent_at_each_size(self):
@@ -298,6 +327,24 @@ class PrimaryAgentsUI(unittest.TestCase):
             self.assertEqual(screen.collect()[0]['allowlist'], 'example.com:443')
             self.assertFalse(screen.query('#web-enabled, #network-search-section, #primary-auth'))
             await app.pop_screen()
+
+    async def test_hermes_connector_edit_preserves_search_settings(self):
+        draft = preset('base', copy.deepcopy(DEFAULT_SETTINGS))
+        draft.update(name='demo', workspace=str(self.state), primary_agent='hermes', model_providers={})
+        draft['options']['hermes_hosted_connectors'] = True
+        app = Cockpit(self.state, FakeService([]))
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await app.push_screen(SettingsForm(draft, editing=True, setting='network-settings'))
+            await pilot.pause()
+            choice = app.screen.query_one('#hermes-hosted-connectors', Checkbox)
+            self.assertTrue(choice.value)
+            choice.value = False
+            await pilot.pause()
+            updated = app.screen.collect()[0]['options']
+            self.assertFalse(updated['hermes_hosted_connectors'])
+            self.assertEqual(updated['web_access'], draft['options']['web_access'])
 
     async def test_native_web_search_support_and_checkbox_copy_stay_consistent(self):
         for agent in ('pi', 'codex', 'claude', 'agy'):

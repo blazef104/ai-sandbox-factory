@@ -12,7 +12,7 @@ export function ModelDiscovery({
 	onSelect,
 }: {
 	children: ReactNode;
-	kind: "speech" | "embedding" | "speech output" | "voice";
+	kind: "image" | "speech" | "embedding" | "speech output" | "voice";
 	scopeKey: string;
 	selected: unknown;
 	disabled: boolean;

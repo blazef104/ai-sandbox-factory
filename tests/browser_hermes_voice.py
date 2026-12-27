@@ -45,6 +45,8 @@ def speech_service():
                 return self.send_error(404)
             self.reply({'data': [{'id': 'qwen3-asr-fixture', 'capabilities': {'transcription': True}},
                                  {'id': 'qwen3-tts', 'architecture': {'output_modalities': ['audio']}},
+                                 {'id': 'fixture-image', 'architecture': {'input_modalities': ['text'],
+                                                                          'output_modalities': ['image']}},
                                  {'id': 'fixture-tts', 'architecture': {'output_modalities': ['audio']}}]})
 
         def do_POST(self):
@@ -160,6 +162,12 @@ def check(cli, output):
         page.get_by_role('button', name='Continue to settings').click()
         page.get_by_label('Local model ports', exact=True).fill(str(chat.server_port))
         page.locator('details[data-category-id="network-settings"] > summary').press('Enter')
+        hosted = page.get_by_role('switch', name='Allow Nous-hosted connectors', exact=True)
+        expect(hosted).not_to_be_checked()
+        hosted.press('Space')
+        expect(hosted).to_be_checked()
+        hosted.press('Space')
+        expect(hosted).not_to_be_checked()
         page.get_by_role('switch', name='Enable Web Search', exact=True).check()
         page.get_by_role('switch', name='Read pages with the search provider').check()
         page.get_by_role('button', name='Add provider…', exact=True).click()
@@ -168,6 +176,49 @@ def check(cli, output):
         mode = page.get_by_label('Search mode', exact=True)
         for choice in ('Only Tavily', 'Only Exa', 'Automatic fallback'):
             mode.select_option(label=choice)
+        images = page.locator('[data-control="image-generation"]')
+        summary = images.locator('summary')
+        expect(summary).to_have_text('Image generation · Off')
+        expect(images.get_by_role('switch')).to_be_hidden()
+        voice_box = page.locator('[data-control="voice-output"]').bounding_box()
+        image_box = summary.bounding_box()
+        assert voice_box and image_box and image_box['y'] >= voice_box['y'] + voice_box['height'] + 12
+        summary.press('Enter')
+        switch = images.get_by_role('switch', name='Generate and edit images locally')
+        expect(switch).not_to_be_checked()
+        expect(images.get_by_label('Image server port')).to_have_count(0)
+        expect(summary).to_be_focused()
+        page.keyboard.press('Tab')
+        expect(switch).to_be_focused()
+        page.keyboard.press('Space')
+        page.keyboard.press('Tab')
+        image_port = images.get_by_label('Image server port', exact=True)
+        expect(image_port).to_be_focused()
+        image_port.fill('0')
+        images.get_by_label('Image model ID', exact=True).fill('manual-id')
+        images.get_by_role('button', name='Find image models').press('Enter')
+        assert_action_error_revealed(page, images.get_by_role('alert'))
+        expect(images.get_by_label('Image model ID', exact=True)).to_have_value('manual-id')
+        image_port.fill(str(port))
+        find_image = images.get_by_role('button', name='Find image models')
+        find_image.press('Enter')
+        images.get_by_role('radio', name='fixture-image', exact=True).check()
+        expect(images.get_by_role('radio')).to_have_count(1)
+        for width in (390, 834, 1440):
+            page.set_viewport_size({'width': width, 'height': 900})
+            settle_disclosures(page)
+            assert_page_width(page)
+            assert_field_spacing(page)
+            find_image.scroll_into_view_if_needed()
+            page.screenshot(path=output / f'hermes-images-{width}.png')
+        summary.press('Enter')
+        expect(switch).to_be_hidden()
+        summary.press('Enter')
+        switch.press('Space')
+        switch.press('Space')
+        expect(images.get_by_label('Image model ID', exact=True)).to_have_value('fixture-image')
+        expect(image_port).to_have_value(str(port))
+        summary.press('Enter')
         page.get_by_role('switch', name='Enable voice input in Hermes').check()
         page.get_by_label('Speech-to-text server port', exact=True).fill(str(port))
         page.get_by_role('button', name='Find speech models').click()
@@ -238,6 +289,7 @@ def check(cli, output):
         assert json.loads(run('web-key', name, '--status')) == {'exa': False, 'tavily': True}
         config = (state / name / 'config.json').read_text()
         assert 'synthetic-tavily' not in config
+        assert json.loads(config)['options']['image_model'] == 'fixture-image'
         assert json.loads(config)['options']['hermes_read_pages']
         page.get_by_role('button', name='Sandboxes', exact=True).click()
         row = page.get_by_role('row').filter(has=page.get_by_text(name, exact=True))

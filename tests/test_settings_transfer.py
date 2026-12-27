@@ -149,6 +149,16 @@ class SettingsTransferTests(unittest.TestCase):
             self.assertTrue(actual['editor']['allow_uploads'])
             self.assertEqual(actual['editor']['mode'], 'pi')
 
+    def test_hosted_connector_consent_stays_with_its_sandbox(self):
+        source = copy.deepcopy(self.config)
+        source['options']['hermes_hosted_connectors'] = True
+        self.assertFalse(projection.local_copy(source, self.state)['options']['hermes_hosted_connectors'])
+        settings, requirements = projection.portable(source, self.state)
+        self.assertFalse(settings['options']['hermes_hosted_connectors'])
+        settings['options']['hermes_hosted_connectors'] = True
+        with self.assertRaisesRegex(ValueError, 'Nous-hosted connectors'):
+            projection.validate_portable(settings, requirements)
+
     def test_unknown_private_settings_or_requirements_fail_with_details(self):
         settings, requirements = projection.portable(self.config, self.state)
         with self.assertRaisesRegex(ValueError, 'credential_refs'):

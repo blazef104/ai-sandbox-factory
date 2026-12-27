@@ -485,7 +485,9 @@ def review_groups(draft, profile):
                   ('Speech language', voice_output.QWEN_LANGUAGES.get(selected['voice_output_voice'], 'Not selected'))
                   if voice_output.language_choice(selected['voice_output_source'], selected['voice_output_model'])
                   else ('Voice', selected['voice_output_voice']))]
-             if selected['voice_output'] else [])] if agent == 'hermes' else [])])
+             if selected['voice_output'] else []),
+           ('Image generation', selected['image_model'] + ' · local port ' + selected['image_port']
+            if selected['image_generation'] else 'Off')] if agent == 'hermes' else [])])
     add(settings_catalog.CATEGORIES['skills'].label, [('Additional skills', ', '.join(draft.get('library_skills', []) + [row['name'] for row in draft.get('extra_skills', []) if row['name'] not in draft.get('remove_skills', [])]) or 'None'),
         ('Skill source', draft.get('skill_repo') or 'None'), ('Skill subfolder', draft.get('skill_path') or 'Repository root'),
         ('Disabled skills', ', '.join(selected['disabled_skills']) or 'None')])
@@ -536,6 +538,8 @@ def review_groups(draft, profile):
     if agent == 'opencode':
         network_group['rows'] = [row for row in network_group['rows'] if row['label'] in ('Network', 'Additional destinations', 'Website categories')]
     if agent == 'hermes':
+        network_group['rows'].append({'label': settings_catalog.HERMES_HOSTED_LABEL,
+                                      'value': display(selected['hermes_hosted_connectors'])})
         network_group['rows'].append({'label': 'Read pages with the search provider', 'value': display(search['enabled'] and selected['hermes_read_pages'])})
     order = {category.label: index for index, category in enumerate(settings_catalog.categories(primary_workspace.agent(draft)).values())}
     return sorted(groups, key=lambda group: -1 if group['label'] == 'Sandbox' else order.get(group['label'], len(order)))

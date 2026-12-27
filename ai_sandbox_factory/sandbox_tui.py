@@ -37,7 +37,7 @@ from .editor_ui import EditorFields, EditorScreen, OpenWith
 from .settings_catalog import (
     ADVISORS_LABEL, ADVISORS_PATH, CATEGORIES, CONTROL_LABELS, EDIT_FORMS, Category, network_mode_label,
     PRIMARY_CATEGORIES, primary_categories, categories as agent_categories,
-    HOSTED_PROVIDERS_LABEL, INSTALL_SYSTEM_PACKAGES, LOCAL_MODELS_LABEL,
+    HERMES_HOSTED_LABEL, HERMES_HOSTED_HELP, HOSTED_PROVIDERS_LABEL, INSTALL_SYSTEM_PACKAGES, LOCAL_MODELS_LABEL,
     MODEL_PROVIDERS_PATH, NETWORK_LABEL, NETWORK_MODE_LABEL,
     NO_SYSTEM_PROMPT_ADD_ON, PROVIDER_PLUGINS_LABEL, SYSTEM_PROMPT_LABEL, SYSTEM_PROMPT_LIBRARY_LABEL, WEB_SEARCH_LABEL,
 )
@@ -3565,6 +3565,21 @@ class SettingsForm(Screen):
                              collapsed=True, id='voice-output-section', classes='spaced-form-fields'):
                 yield Checkbox('Enable voice output in Hermes', value=selected['voice_output'], id='output-enabled')
                 yield VoiceOutputFields(selected)
+            from . import image_generation
+            from .image_generation_ui import ImageFields
+            with Collapsible(title=image_generation.LABEL + ' · ' + ('On' if selected['image_generation'] else 'Off'),
+                             collapsed=True, id='image-section', classes='spaced-form-fields'):
+                yield Checkbox(image_generation.ENABLE, value=selected['image_generation'], id='image-enabled')
+                yield ImageFields(selected)
+
+    @on(Checkbox.Changed, '#image-enabled')
+    def image_generation_changed(self, event):
+        if live_event_control(self, event.checkbox) and event.value == event.checkbox.value:
+            from .image_generation_ui import ImageFields
+            self.query_one('#image-section', Collapsible).title = 'Image generation · ' + ('On' if event.value else 'Off')
+            fields = self.query_one(ImageFields)
+            fields.display = event.value
+            fields.refresh_port()
 
     @on(Checkbox.Changed, '#output-enabled')
     def voice_output_changed(self, event):
@@ -3610,6 +3625,12 @@ class SettingsForm(Screen):
             if self.primary != 'opencode':
                 yield WebAccessForm(selected['web_access'], self.defaults_mode,
                                     read_pages=selected['hermes_read_pages'] if self.primary == 'hermes' else None)
+
+            if self.primary == 'hermes':
+                with Vertical(classes='setting'):
+                    yield Checkbox(HERMES_HOSTED_LABEL, id='hermes-hosted-connectors',
+                                   value=selected['hermes_hosted_connectors'])
+                    yield Static(HERMES_HOSTED_HELP, classes='setting-help checkbox-help')
 
     def compose_network_fields(self, value, selected):
         from . import settings_catalog
@@ -4176,6 +4197,7 @@ class SettingsForm(Screen):
         elif self.setting in (None, 'network-settings'):
             if self.primary == 'hermes':
                 selected['hermes_read_pages'] = check('hermes-read-pages')
+                selected['hermes_hosted_connectors'] = check('hermes-hosted-connectors')
             web_search = self.query_one(WebAccessForm)
             if self.setting is None or web_search.has_changes(selected['web_access']):
                 selected['web_access'], key = web_search.collect()
@@ -4204,6 +4226,8 @@ class SettingsForm(Screen):
         if self.primary == 'hermes':
             from .voice_input_ui import VoiceOutputFields
             selected.update(voice_output=check('output-enabled'), **self.query_one(VoiceOutputFields).collect())
+            from .image_generation_ui import ImageFields
+            selected.update(self.query_one(ImageFields).collect(), image_generation=check('image-enabled'))
         selected['disabled_skills'] = [s for s in SKILLS if
             (s in PROFILE_SKILLS.get(self.profile_name, []) and not check('skill-' + s))
             or (s not in PROFILE_SKILLS.get(self.profile_name, []) and s in selected['disabled_skills'])]

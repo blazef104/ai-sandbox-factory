@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
+import secrets
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,13 +14,84 @@ import unittest
 from check_button_heights import check_syntax
 
 
+def copy_runner(root):
+    """Provide the real runner and its lock implementation in a synthetic checkout."""
+    source = Path(__file__).resolve().parents[1]
+    package = root / 'ai_sandbox_factory'
+    package.mkdir(exist_ok=True)
+    (package / '__init__.py').touch()
+    for module in ('operation_locks.py', 'host_platform.py'):
+        shutil.copyfile(source / 'ai_sandbox_factory' / module, package / module)
+    runner = root / 'tests/check_button_heights.py'
+    shutil.copyfile(source / 'tests/check_button_heights.py', runner)
+    return runner
+
+
+def stub_preflight(root, module_name, case, target):
+    # Preflight has fixed production names; give each a synthetic owner check.
+    for module, class_name, method in (
+            ('test_tui_layout', 'TUILayoutTests', 'test_create_and_edit_share_category_names_and_order'),
+            ('test_cli_parity', 'Parity', 'test_owner'),
+            ('test_check_preflight', 'RunnerOwnership', 'test_parallel_runners_isolate_sandbox_locks'),
+            ('test_settings_controls', 'Controls', 'test_every_setting_is_exposed_or_has_an_explicit_dedicated_flow')):
+        (root / 'tests' / (module + '.py')).write_text(
+            f'from {module_name} import {case} as Parent\n'
+            f'class {class_name}(Parent):\n {method} = Parent.{target}\n')
+    subprocess.run(['git', 'init', '-q', str(root)], check=True)
+
+
 class RunnerOwnership(unittest.TestCase):
+    def test_parallel_runners_isolate_sandbox_locks(self):
+        from ai_sandbox_factory import operation_locks
+        name = 'parallel-' + secrets.token_hex(8)
+        with tempfile.TemporaryDirectory() as temporary, operation_locks.sandbox(name, 'hold'):
+            root = Path(temporary)
+            (root / 'tests').mkdir()
+            runner = copy_runner(root)
+            # The outer runner still owns this name. A nested runner must be
+            # independent even at discovery time, while its own lock stays real.
+            (root / 'tests/test_parallel.py').write_text(f"""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import unittest
+from ai_sandbox_factory import operation_locks as locks
+
+name = {name!r}
+discovery_runtime = locks.private_runtime_dir()
+busy_during_discovery = locks.in_use(name)
+
+class Parallel(unittest.TestCase):
+    def test_lock(self):
+        self.assertEqual(discovery_runtime, locks.private_runtime_dir())
+        self.assertFalse(busy_during_discovery)
+
+        def compete():
+            with locks.sandbox(name, 'compete'):
+                self.fail('Competing operation entered a held sandbox')
+
+        with locks.sandbox(name, 'hold'):
+            self.assertTrue(locks.in_use(name))
+            with ThreadPoolExecutor(1) as pool, self.assertRaises(locks.LockBusy):
+                pool.submit(compete).result()
+            Path('runtime').write_text(str(locks.private_runtime_dir()))
+""")
+            for args in ([], ['test_parallel'], ['--shard', '1', '1'], ['--preflight']):
+                with self.subTest(args=args):
+                    if args == ['--preflight']:
+                        stub_preflight(root, 'test_parallel', 'Parallel', 'test_lock')
+                    result = subprocess.run([sys.executable, str(runner), *args], cwd=root,
+                                            capture_output=True, text=True, timeout=120)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    runtime = Path((root / 'runtime').read_text())
+                    self.assertFalse(runtime.exists(), 'Runner leaked or shared its lock directory')
+                    self.assertTrue(operation_locks.in_use(name))
+                    (root / 'runtime').unlink()
+
     def test_an_empty_shard_is_not_reported_as_successful_validation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'tests').mkdir()
-            runner = root / 'tests/check_button_heights.py'
-            shutil.copyfile(Path(__file__).with_name('check_button_heights.py'), runner)
+            runner = copy_runner(root)
             result = subprocess.run([sys.executable, str(runner), '--shard', '1', '1'], cwd=root,
                                     capture_output=True, text=True, timeout=120)
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -48,8 +120,7 @@ class RunnerOwnership(unittest.TestCase):
             (shadow / 'ai_sandbox_factory/__init__.py').write_text('raise RuntimeError("stale installed package")\n')
             (shadow / 'test_intended.py').write_text('raise RuntimeError("shadow test module")\n')
             (caller / 'tests/test_decoy.py').write_text('raise RuntimeError("caller test directory")\n')
-            runner = root / 'tests/check_button_heights.py'
-            shutil.copyfile(Path(__file__).with_name('check_button_heights.py'), runner)
+            runner = copy_runner(root)
             alias = folder / 'checkout-alias'
             alias.symlink_to(root, target_is_directory=True)
             runner = alias / 'tests/check_button_heights.py'
@@ -79,15 +150,7 @@ class RunnerOwnership(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('Group 2/2 selected no tests from 1 collected cases', result.stderr)
 
-            # Preflight has fixed production names; give each a synthetic owner check.
-            for module, class_name, method in (
-                    ('test_tui_layout', 'TUILayoutTests', 'test_create_and_edit_share_category_names_and_order'),
-                    ('test_cli_parity', 'Parity', 'test_owner'),
-                    ('test_settings_controls', 'Controls', 'test_every_setting_is_exposed_or_has_an_explicit_dedicated_flow')):
-                (root / 'tests' / (module + '.py')).write_text(
-                    'from test_intended import OwnedTarget as Parent\n'
-                    f'class {class_name}(Parent):\n {method} = Parent.test_imported_target\n')
-            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            stub_preflight(root, 'test_intended', 'OwnedTarget', 'test_imported_target')
             result_file.unlink()
             # This unselected test's imports are part of full suite discovery.
             (root / 'tests/test_extra.py').write_text('import fixture_preflight_dependency\n')

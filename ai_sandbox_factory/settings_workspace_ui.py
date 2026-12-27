@@ -12,6 +12,7 @@ from rich.text import Text
 
 from . import voice_output
 from .voice_input_ui import OutputDiscovery
+from .image_generation_ui import ImageDiscovery
 from . import browser_features, settings_batch, settings_controls, settings_draft, settings_jobs
 from .tui_widgets import (Bullet, Checkbox, Command, Details, Feedback, WrappingCollapsible,
                           active_ui_owner, live_event_control, live_ui_owner)
@@ -364,6 +365,9 @@ class SettingsWorkspace(Screen):
                     group['label'] + ' · ' + ('On' if values[group['state_field']] else 'Off'))
         for field in self.fields:
             field.conditional(values)
+        if 'image_generation' in values:
+            for discovery in self.query(ImageDiscovery):
+                discovery.refresh_target(values)
         if 'voice_output' in values:
             for discovery in self.query(OutputDiscovery):
                 discovery.display = bool(values['voice_output'])
@@ -445,6 +449,16 @@ class SettingsWorkspace(Screen):
                 group.compose_add_child(field)
                 if group not in children:
                     children.append(group)
+        if 'image-generation' in containers:
+            def image_values():
+                return {field.descriptor['key']:field.value() for field in self.fields
+                        if field.descriptor['key'] in ('image_port', 'image_generation')}
+
+            def update_image_model(model):
+                field = next(field for field in self.fields if field.descriptor['key'] == 'image_model')
+                field.query_one('#field-value', Input).value = model
+
+            containers['image-generation'].compose_add_child(ImageDiscovery(image_values, update_image_model))
         if 'voice-output' in containers:
             def collect():
                 return {field.descriptor['key']:field.value() for field in self.fields}

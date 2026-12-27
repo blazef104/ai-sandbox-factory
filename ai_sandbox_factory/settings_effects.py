@@ -45,6 +45,7 @@ def editor_migration(config):
 # Keep every options key explicit so new settings require an effect assessment.
 OPTION_GROUPS = {
     'hermes_read_pages': WEB_SEARCH_LABEL,
+    'hermes_hosted_connectors': 'Nous-hosted connectors',
     'codex_web_search': WEB_SEARCH_LABEL,
     'claude_web_search': WEB_SEARCH_LABEL,
     'agy_web_search': WEB_SEARCH_LABEL,
@@ -55,6 +56,7 @@ OPTION_GROUPS = {
     'browser': 'Browser and saved vault protection',
     'goals': PI_FEATURES_LABEL, 'scheduling': PI_FEATURES_LABEL,
     'question_forms': PI_FEATURES_LABEL, 'compaction_recall': PI_FEATURES_LABEL,
+    'image_generation': 'Image generation', 'image_port': 'Image generation', 'image_model': 'Image generation',
     'voice_output': 'Voice output', 'voice_output_source': 'Voice output',
     'voice_output_port': 'Voice output', 'voice_output_model': 'Voice output', 'voice_output_voice': 'Voice output',
     'voice_input': 'Voice input', 'voice_input_source': 'Voice input',

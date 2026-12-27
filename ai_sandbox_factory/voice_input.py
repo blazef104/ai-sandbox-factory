@@ -113,8 +113,8 @@ def provider(config):
 
 
 def ports(config):
-    from . import voice_output
-    return {p for p in (port(config), voice_output.port(config)) if p}
+    from . import image_generation, voice_output
+    return {p for p in (port(config), voice_output.port(config), image_generation.port(config)) if p}
 
 
 def allowlist(config, text, previous=None):

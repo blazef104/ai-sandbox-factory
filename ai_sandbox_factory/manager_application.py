@@ -12,6 +12,7 @@ from .sandbox_options import SANDBOX_NAME
 # Section ownership follows the shared settings catalog for the selected agent.
 SECTION_CATEGORY = {
     'network': 'network-settings', 'destinations': 'network-settings', 'web-search': 'network-settings',
+    'hermes-connectors': 'network-settings',
     'approvals': 'approval-settings', 'features': 'agent-tools', 'browser': 'primary-browser',
     'models': 'models', 'provider-plugins': 'models', 'resources': 'resources', 'directory': 'folders', 'skills': 'skills',
     'packages': 'resources', 'profile': 'resources', 'connectors': 'connectors',

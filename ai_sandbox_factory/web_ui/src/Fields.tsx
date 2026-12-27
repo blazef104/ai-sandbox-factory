@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { api } from "./api";
 import { CollectionTable } from "./CollectionTable";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { EmbeddingModels } from "./EmbeddingModels";
@@ -20,6 +21,7 @@ import {
 	settingsRows,
 } from "./forms";
 import { GPUChoices } from "./GPUChoices";
+import { ModelDiscovery } from "./ModelDiscovery";
 import { SettingRows } from "./SettingRows";
 import { SpeechModels } from "./SpeechModels";
 import { MicrophoneTest, SpeechOutput } from "./SpeechOutput";
@@ -605,6 +607,38 @@ export function ControlFields({
 				</>
 			);
 		}
+		if (items.some((field) => field.key === "image_generation")) {
+			const port = String(values.image_port || "").trim();
+			return (
+				<>
+					{renderFields(
+						items.filter((field) => field.key === "image_generation"),
+					)}
+					{values.image_generation ? (
+						<div className="voice-settings">
+							{renderFields(
+								items.filter((field) => field.key === "image_port"),
+							)}
+							<ModelDiscovery
+								kind="image"
+								scopeKey={port}
+								selected={values.image_model}
+								disabled={!port}
+								help="Find models on the local server or enter a model ID."
+								discover={() =>
+									api<{ models: string[] }>("/api/images/catalogue", { port })
+								}
+								onSelect={(id) => onChange(control.id, "image_model", id)}
+							>
+								{renderFields(
+									items.filter((field) => field.key === "image_model"),
+								)}
+							</ModelDiscovery>
+						</div>
+					) : null}
+				</>
+			);
+		}
 		if (items.some((field) => field.key === "voice_output")) {
 			return (
 				<>
@@ -1000,12 +1034,17 @@ export function ControlFields({
 						.map((group) => (
 							<FieldGroup
 								group={
-									group.id === "gpu-access"
+									group.id === "image-generation"
 										? {
 												...group,
-												label: `GPU access · ${Array.isArray(values.gpus) && values.gpus.length ? `${values.gpus.length} selected` : "Off"}`,
+												label: `${group.label} · ${values.image_generation ? "On" : "Off"}`,
 											}
-										: group
+										: group.id === "gpu-access"
+											? {
+													...group,
+													label: `GPU access · ${Array.isArray(values.gpus) && values.gpus.length ? `${values.gpus.length} selected` : "Off"}`,
+												}
+											: group
 								}
 								key={group.id}
 								changed={control.fields.some(

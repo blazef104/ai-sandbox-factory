@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
-from . import web_access, network_groups, communications, git_settings, voice_input, voice_output
+from . import web_access, network_groups, communications, git_settings, voice_input, voice_output, image_generation
 from .settings_catalog import CATEGORIES, INSTALL_SYSTEM_PACKAGES, NETWORK_PATH
 from .containers.dev.shared import request_contract
 
@@ -40,9 +40,10 @@ APPROVAL_MODES = {
             'skips approval prompts and reviewer checks. To run Bash directly in the main agent sandbox, '
             'turn off the inner sandbox too. If you leave it on, Bash stays inside it.'),
 }
-DEFAULTS = {**voice_input.DEFAULTS, **voice_output.DEFAULTS, 'approval': 'automatic', 'approval_model': 'current', 'native_approval': 'automatic', 'inner_sandbox': True, 'goals': True,
+DEFAULTS = {**voice_input.DEFAULTS, **voice_output.DEFAULTS, **image_generation.DEFAULTS, 'approval': 'automatic', 'approval_model': 'current', 'native_approval': 'automatic', 'inner_sandbox': True, 'goals': True,
             'scheduling': True, 'question_forms': True, 'browser': True, 'codex_web_search': False,
             'claude_web_search': False, 'agy_web_search': False, 'hermes_read_pages': False,
+            'hermes_hosted_connectors': False,
             'protect_credentials': True, 'protect_browser_credentials': True, 'compaction_recall': 'lite',
             'knowledge_embedding': 'off', 'knowledge_embedding_provider': '', 'knowledge_embedding_url': '', 'knowledge_embedding_model': '',
             'disabled_skills': [], 'web_access': None, 'website_groups': [], 'communications': None,
@@ -106,7 +107,8 @@ def options(value=None):
     if ref != 'current' and (not isinstance(ref, str) or not re.fullmatch(r'[^/\s]+(?:/[^/\s]+)+', ref)
                              or not ref.isprintable()):
         raise ValueError('Select a provider and model for approvals.')
-    for key in ('inner_sandbox', 'goals', 'scheduling', 'question_forms', 'browser', 'codex_web_search', 'claude_web_search', 'agy_web_search', 'hermes_read_pages', 'protect_credentials', 'protect_browser_credentials'):
+    for key in ('inner_sandbox', 'goals', 'scheduling', 'question_forms', 'browser', 'codex_web_search', 'claude_web_search', 'agy_web_search', 'hermes_read_pages',
+                'hermes_hosted_connectors', 'protect_credentials', 'protect_browser_credentials'):
         if type(result[key]) is not bool:
             raise ValueError(key + ' must be a boolean')
     if result['compaction_recall'] not in ('lite', 'full', 'off'):
@@ -123,6 +125,7 @@ def options(value=None):
         result.update(knowledge_embedding_provider='', knowledge_embedding_url='', knowledge_embedding_model='')
     result.update(voice_input.settings(result))
     result.update(voice_output.settings(result))
+    result.update(image_generation.settings(result))
     disabled = result['disabled_skills']
     if not isinstance(disabled, list) or any(x not in SKILLS for x in disabled):
         raise ValueError('Unknown disabled skill')

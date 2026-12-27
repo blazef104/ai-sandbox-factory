@@ -26,6 +26,8 @@ def register(subparsers):
     models = subparsers.add_parser('models', help='Manage hosted model connections and model selection')
     actions = models.add_subparsers(dest='models_command', metavar='COMMAND', required=True)
 
+    command = _leaf(actions, 'images', 'Discover local image generation models for Hermes', image_models)
+    command.add_argument('--port', required=True, help='Local image server port')
     command = _leaf(actions, 'speech', 'Discover speech models without changing chat models', speech_models)
     command.add_argument('--source', choices=('local', 'openrouter', 'huggingface', 'custom'), required=True)
     command.add_argument('--port', default='')
@@ -458,6 +460,13 @@ def forget_credential(args):
     provider_credentials.forget(args.ref)
     cli_support.emit(args, {'ref': args.ref, 'forgotten': True} if args.json else
                      f'Forgot saved key {args.ref}. Sandboxes that use it keep their copy of the key.')
+
+
+def image_models(args):
+    from . import image_generation
+    result = image_generation.discover({'port': args.port})
+    return cli_support.emit(args, result if args.json else '\n'.join(result['models']) or
+                            'No image generation models advertised. Enter the model ID manually.')
 
 
 def speech_models(args):

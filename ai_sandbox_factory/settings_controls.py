@@ -6,7 +6,7 @@ shared settings, network and package operations, not in browser handlers.
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import voice_input, voice_output, folders, image_sources, primary_workspace, profile_edit, profile_services, settings_catalog
+from . import image_generation, voice_input, voice_output, folders, image_sources, primary_workspace, profile_edit, profile_services, settings_catalog
 from .sandbox_options import APPROVAL_MODES, options
 
 NATIVE_APPROVAL_LABELS = {'codex': 'Approve for me', 'claude': 'Auto', 'agy': 'Allow configured tools'}
@@ -44,6 +44,8 @@ class Field:
         visibility = {'visible_when': {'voice_input_source': 'local' if self.key == 'voice_input_port' else 'custom'}} if self.key in ('voice_input_port', 'voice_input_url') else {}
         if self.key == 'voice_input' and primary_workspace.agent(config) == 'hermes':
             visibility = {'microphone_test': True}
+        if self.key in ('image_port', 'image_model'):
+            visibility = {'visible_when': {'image_generation': True}}
         if self.key == 'voice_output_port':
             visibility = {'visible_when': {'voice_output_source': 'local'}}
         browsing = {'browse': {'within': config['workspace']}} if self.key == 'working_directory' and config.get('workspace') else {}
@@ -58,6 +60,8 @@ class Field:
                 'groups': self.choice_groups}
 
 
+IMAGE_GROUP = {'id': 'image-generation', 'label': image_generation.LABEL,
+               'state_field': 'image_generation', 'collapsed': True}
 NETWORK = Field('network', settings_catalog.NETWORK_MODE_LABEL, 'select', choices=settings_catalog.NETWORK_MODES,
                 help='Restricted uses the sandbox’s allowed destinations. Unrestricted allows ordinary outbound connections.')
 PI_APPROVALS = (
@@ -120,11 +124,18 @@ def groups(config):
                 Field('voice_output_port', 'Text-to-speech server port', 'text', True, depends='voice_output'),
                 Field('voice_output_model', 'Text-to-speech model ID', 'text', True, depends='voice_output'),
                 Field('voice_output_voice', 'Voice ID', 'text', True, depends='voice_output'),
+                Field('image_generation', image_generation.ENABLE, option=True),
+                Field('image_port', 'Image server port', 'text', True, depends='image_generation'),
+                Field('image_model', 'Image model ID', 'text', True, depends='image_generation'),
             ) if selected == 'hermes' else ()),
         ))
     else:
         result['web-search'] = (settings_catalog.WEB_SEARCH_LABEL, (
             Field(primary_workspace.WEB_SEARCH_OPTIONS[selected], settings_catalog.CONTROL_LABELS['native_web_search'], option=True),))
+    if selected == 'hermes':
+        result['hermes-connectors'] = ('Hosted connectors', (
+            Field('hermes_hosted_connectors', settings_catalog.HERMES_HOSTED_LABEL, option=True,
+                  help=settings_catalog.HERMES_HOSTED_HELP),))
     if 'primary-browser' in settings_catalog.categories(selected):
         result['browser'] = ('Browser', (Field('browser', settings_catalog.CONTROL_LABELS['native_browser'], option=True,
             help='Use the viewer link from the agent to see and interact with the browser inside the sandbox.'),))
@@ -159,8 +170,10 @@ def describe(config, state, *, discover_gpus=True):
         if primary_workspace.agent(config) == 'hermes':
             models['groups'].append({'id': 'voice-output', 'label': 'Voice output',
                                      'state_field': 'voice_output', 'collapsed': True})
+            models['groups'].append(dict(IMAGE_GROUP))
         for field in models['fields']:
             field['group'] = 'local-models' if field['key'] == 'local_model_ports' else (
+                'image-generation' if field['key'] in image_generation.DEFAULTS else
                 'voice-output' if field['key'] in voice_output.DEFAULTS else 'voice-input')
         controls.insert(controls.index(models) + 1, provider_controls.describe(config))
         index = next(index for index,row in enumerate(controls) if row['id'] == 'approvals')

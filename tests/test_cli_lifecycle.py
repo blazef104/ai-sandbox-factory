@@ -123,6 +123,27 @@ class PublicCreation(CliCase):
         self.assertEqual(out, '')
         return err
 
+    def test_image_service_is_optional_and_independent_from_chat(self):
+        self.assertIn('requires Hermes', self.refused('--hermes-images', '9123', 'fixture-image',
+                                                     config={'primary_agent': 'pi'}))
+        draft, *_ = self.started('--hermes-images', '9123', 'fixture-image',
+                                 config={'primary_agent': 'hermes', 'local_model_ports': '8000'})
+        self.assertTrue(draft['options']['image_generation'])
+        self.assertEqual(draft['options']['image_model'], 'fixture-image')
+        self.assertEqual(draft['local_model_ports'], '8000')
+
+    def test_hosted_connectors_require_hermes(self):
+        err = self.refused('--hermes-hosted-connectors', config={'primary_agent': 'pi'})
+        self.assertIn('require a Hermes sandbox', err)
+
+    def test_hosted_connectors_opt_in(self):
+        draft, *_ = self.started('--hermes-hosted-connectors', config={'primary_agent': 'hermes'})
+        self.assertIs(draft['options']['hermes_hosted_connectors'], True)
+
+    def test_hosted_connectors_default_off(self):
+        draft, *_ = self.started(config={'primary_agent': 'hermes'})
+        self.assertIs(draft['options']['hermes_hosted_connectors'], False)
+
     # Configuration mapping
 
     def test_config_file_maps_to_the_creation_draft(self):
@@ -845,6 +866,20 @@ class SupervisedUpdates(CliCase):
     def setUp(self):
         super().setUp()
         self.sandbox()
+
+    def test_image_choice_reaches_update_worker(self):
+        for flags in (['--hermes-images', '9123', 'fixture-image'], ['--no-hermes-images']):
+            with patch.object(operations.Service, 'run_update', autospec=True) as update:
+                code, _, err = self.cli('update', 'demo', *flags)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(update.call_args.args[1], ['update', 'demo', *flags])
+
+    def test_connector_choice_reaches_update_worker(self):
+        for flag in ('--hermes-hosted-connectors', '--no-hermes-hosted-connectors'):
+            with patch.object(operations.Service, 'run_update', autospec=True) as update:
+                code, _, err = self.cli('update', 'demo', flag)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(update.call_args.args[1], ['update', 'demo', flag])
 
     def worker_signals(self, run):
         return [event for event in run.seen['events'] if event.startswith('signal ')]

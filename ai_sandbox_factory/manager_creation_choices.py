@@ -43,6 +43,10 @@ def controls(draft, profile):
             if form and not any(f['key'] == 'remove_key' for f in form['fields']):
                 form['fields'].append(field('remove_key', 'Omit the source API key for this provider', 'checkbox', False))
         result.append(search)
+        if agent == 'hermes':
+            label, fields = specs['hermes-connectors']
+            result.append(control('hermes-connectors', 'network-settings', label,
+                                  [spec.describe(draft, None) for spec in fields]))
         reference = selected['approval_model']
         approvals.append(field('approval_model', 'Reviewer model', 'select', reference,
             choices=[('Current conversation model', 'current'), *([(reference, reference)] if reference != 'current' else [])]))
@@ -88,6 +92,7 @@ def public_sections(rows):
         'skills': {'builtins': list, 'selected': list, 'settings_revision': str},
         'web-search': {'enabled': bool, 'hermes_read_pages': bool, 'search_mode': str, 'settings_revision': str},
         'copy-search': {'include_source_search_keys': bool},
+        'hermes-connectors': {'hermes_hosted_connectors': bool},
         **{agent + '-search': {key: bool} for agent, key in primary_workspace.WEB_SEARCH_OPTIONS.items()}}
     for name in web_access.SERVICES:
         fields = {'included': bool, 'settings_revision': str}

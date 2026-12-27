@@ -90,6 +90,8 @@ class Creation(unittest.TestCase):
     def test_hermes_creation_review_with_local_model_and_web(self):
         values = dict(self.values, primary_agent='hermes', local_model_ports='8000')
         saved = self.choice_draft(values, {
+            'image-generation': {'image_generation': True, 'image_port': '9123', 'image_model': 'fixture-image'},
+            'hermes-connectors': {'hermes_hosted_connectors': True},
             'web-search': {'enabled': True, 'hermes_read_pages': True},
             'voice-input': {'voice_input': True, 'voice_input_port': '8081',
                             'voice_input_model': 'synthetic-asr', 'voice_input_language': 'en'}})
@@ -97,6 +99,8 @@ class Creation(unittest.TestCase):
         self.assertIn('Hermes', json.dumps(review))
         self.assertIn('8000', json.dumps(review))
         self.assertIn('synthetic-asr', json.dumps(review))
+        self.assertIn('Allow Nous-hosted connectors', json.dumps(review))
+        self.assertIn('fixture-image', json.dumps(review))
 
     def test_creation_choice_sections_review_apply_and_cold_key_recovery(self):
         self.search_defaults()

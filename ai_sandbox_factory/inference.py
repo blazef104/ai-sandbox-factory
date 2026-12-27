@@ -123,6 +123,15 @@ def _provider_routes(config):
         operation = {'method': 'POST', 'path': route['basePath'] + '/audio/speech',
                      'speech': {'model': speech['model'], 'voice': speech['voice']}}
         result[name] = {**route, 'operations': [*route['operations'], operation]}
+    from . import image_generation
+    if number := image_generation.port(config):
+        name = local_route_id(number)
+        expected = {**local_route(number), 'operations': []}
+        route = result.get(name, expected)
+        if any(route.get(k) != expected[k] for k in ('origin', 'auth', 'local', 'basePath')):
+            raise ValueError('The selected image server conflicts with another provider.')
+        images = [{'method': 'POST', 'path': '/v1/images/' + op} for op in ('generations', 'edits')]
+        result[name] = {**route, 'operations': [*route['operations'], *images]}
     for provider, route in result.items():
         if route.get('credentialCheck') and route['auth']['type'] in ('bearer', 'header'):
             identity = {key: route.get(key) for key in ('origin', 'auth', 'basePath', 'credentialCheck')}

@@ -9,8 +9,11 @@ from hermes_cli.config import load_config
 from hermes_cli.tools_config import _get_platform_tools
 import model_tools
 from agent.web_search_registry import get_active_search_provider
+from tools.connectors.gateway.config import connectors_available
 
 
+assert load_config()['tools']['connectors']['enabled'] is False
+assert not connectors_available(entitlement_check=lambda: True)
 assert load_config()['terminal']['backend'] == 'local'
 assert not Path('/opt/pi-security/hermes-terminal.mjs').exists()
 for platform in ('cli', 'webapp'):

@@ -2420,7 +2420,7 @@
 .creation-group[data-category-id="models"]
 	.creation-options
 	> .form-section
-	+ .form-section {
+	+ [data-control] {
 	margin-top: 16px;
 }
 .local-server-setup p,
