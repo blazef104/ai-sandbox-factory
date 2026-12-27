@@ -129,6 +129,39 @@ class Creation(unittest.TestCase):
         review = self.app.creation_review({'draft':request['id'], 'revision':request['revision']}, 'session')
         self.assertIn('Model connections only', review['simple'][3]['value'])
 
+    def test_simple_access_matches_review_and_saved_grants(self):
+        from ai_sandbox_factory import simple_setup
+        news = ['ut1-press', 'curlie-reference', 'curlie-science']
+        developer = ['dev-github', 'dev-python', 'dev-npmjs', 'dev-rust', 'dev-readthedocs']
+        cases = {
+            'model': ([], 'Model connections only'),
+            'news': (news, 'News & reference'),
+            'developer': (developer, 'Developer sites'),
+            'both': (news + developer, 'News & reference + Developer sites'),
+        }
+        self.assertEqual(simple_setup.defaults()['options']['website_groups'], news)
+        choices = {row['id']: row['groups'] for row in self.app.creation_metadata()['simple']['presets']}
+        for key, (groups, label) in cases.items():
+            with self.subTest(key=key):
+                self.assertCountEqual(choices[key], groups)
+                request = self.choice_draft(self.guided_values(), {'destinations': {'website_groups': choices[key]}})
+                review = self.app.creation_review({'draft': request['id'], 'revision': request['revision']}, 'session')
+                draft = self.app.store.get('reviews', review['id'])['plan']['draft']
+                self.assertEqual(draft['network'], 'allowlist')
+                self.assertCountEqual(draft['options']['website_groups'], groups)
+                self.assertFalse(draft['options']['web_access']['enabled'])
+                access = next(row['value'] for row in review['simple'] if row['label'] == 'Web access')
+                self.assertEqual(access.split(' · ')[0], label)
+                # The earlier Developer choice stored all eight groups. Order can
+                # also differ after an edit in Expert.
+                folder = self.workspace / key
+                folder.mkdir()
+                write_json(folder / 'config.json', {'name': key, 'primary_agent': 'pi',
+                           'options': {'website_groups': list(reversed(groups))}})
+        remembered = simple_setup.saved(self.workspace)
+        self.assertEqual({row['name']: choices[row['preset']] for row in remembered},
+                         {key: groups for key, (groups, _) in cases.items()})
+
     def test_only_safe_fields_are_suggested_from_a_saved_setup(self):
         from ai_sandbox_factory import simple_setup
         config = dict(simple_setup.defaults(), name='reusable', local_model_ports='8123',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
 import {
 	accessPreset,
@@ -6,6 +6,7 @@ import {
 	effective,
 	type Simple,
 	usesModel,
+	websiteLists,
 } from "./guided";
 import type { Control, Value, Values } from "./types";
 
@@ -169,6 +170,15 @@ export function GuidedAccess({
 	const [confirm, setConfirm] = useState(false);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const cancel = useRef<HTMLButtonElement>(null);
+	const restore = useRef<HTMLButtonElement>(null);
+	const unrestricted = values.network === "unrestricted";
+	const wasUnrestricted = useRef(unrestricted);
+	useLayoutEffect(() => {
+		if (confirm) cancel.current?.focus();
+		else if (wasUnrestricted.current !== unrestricted)
+			(unrestricted ? restore : trigger).current?.focus();
+		wasUnrestricted.current = unrestricted;
+	}, [confirm, unrestricted]);
 	const agent = String(values.primary_agent);
 	const model = usesModel(agent);
 	const search = controls.find(
@@ -186,55 +196,79 @@ export function GuidedAccess({
 		controls
 			.find((c) => c.id === "destinations")
 			?.fields.find((f) => f.key === "website_groups")?.choices || [];
-	const unrestricted = values.network === "unrestricted";
 	const selected = accessPreset(simple, controls, edits);
-	const noSites = !unrestricted && selected?.id === "model";
+	const noSites = !unrestricted && selected?.groups.length === 0;
+	const limited = model
+		? "Model connections only"
+		: "Sign-in and agent services only";
 	const descriptions: Record<string, string> = {
-		model: model
-			? "Use the selected endpoint. No other websites or web search."
-			: "Use the agent’s required services. No additional websites or search.",
 		news: "Read news, reference and science sites on the allowed lists.",
-		developer:
-			"News & reference plus GitHub, Python, npm, Rust and Read the Docs.",
+		developer: "Access GitHub, Python, npm, Rust and Read the Docs.",
 	};
+	function restrict(groups?: string[]) {
+		setConfirm(false);
+		if (groups) change("destinations", "website_groups", groups);
+		if (unrestricted) patch({ network: "allowlist" });
+	}
 	return (
 		<>
 			<fieldset>
 				<legend>Which sites can {agentName} reach?</legend>
-				{unrestricted && (
-					<p className="guided-warning" role="status">
-						<strong>Unrestricted access</strong> · Any reachable site or
-						service, including your local network. Choose a list below to
-						restrict access.
-					</p>
-				)}
-				<div className="guided-options">
-					{simple.presets.map((preset) => (
-						<label key={preset.id}>
-							<input
-								type="radio"
-								name="website-preset"
-								value={preset.id}
-								checked={!unrestricted && selected?.id === preset.id}
-								onChange={() => {
-									setConfirm(false);
-									if (unrestricted) patch({ network: "allowlist" });
-									change("destinations", "website_groups", preset.groups);
-									if (preset.id === "model" && search)
-										change(search.id, searchKey, false);
-								}}
-							/>
+				{unrestricted ? (
+					<div className="guided-warning">
+						<p role="status">
+							<strong>Unrestricted access</strong> · Any reachable site or
+							service, including your local network.
+						</p>
+						<div className="guided-pair">
+							<button
+								type="button"
+								className="guided-restore"
+								ref={restore}
+								onClick={() => restrict(selected?.groups)}
+							>
+								Restore restrictions
+							</button>
 							<span>
-								<strong>
-									{preset.id === "model" && !model
-										? "Sign-in and agent services only"
-										: preset.label}
-								</strong>
-								<span>{descriptions[preset.id]}</span>
+								{selected?.id === "model" ? limited : selected?.label}
 							</span>
-						</label>
-					))}
-				</div>
+						</div>
+					</div>
+				) : selected ? (
+					<>
+						<p className="field-help" role="status">
+							{noSites ? (
+								<>
+									<strong>{limited}</strong> · No other websites or search.
+								</>
+							) : (
+								"Choose either list or both. Clear both to block other websites and search."
+							)}
+						</p>
+						<div className="guided-options">
+							{websiteLists(simple, selected.groups).map(
+								({ id, label, checked, next }) => (
+									<label key={id}>
+										<input
+											type="checkbox"
+											value={id}
+											aria-labelledby={`web-${id}-label`}
+											aria-describedby={`web-${id}-help`}
+											checked={checked}
+											onChange={() => restrict(next)}
+										/>
+										<span>
+											<strong id={`web-${id}-label`}>{label}</strong>
+											<span id={`web-${id}-help`}>{descriptions[id]}</span>
+										</span>
+									</label>
+								),
+							)}
+						</div>
+					</>
+				) : (
+					<p>Custom websites are configured in Expert.</p>
+				)}
 			</fieldset>
 			{!unrestricted && (
 				<div className="guided-links">
@@ -257,11 +291,7 @@ export function GuidedAccess({
 						className="text-button"
 						ref={trigger}
 						aria-expanded={confirm}
-						onClick={() => {
-							setConfirm(!confirm);
-							if (!confirm)
-								requestAnimationFrame(() => cancel.current?.focus());
-						}}
+						onClick={() => setConfirm(!confirm)}
 					>
 						Allow unrestricted access…
 					</button>

@@ -9,13 +9,17 @@ from . import (curlie_catalog, editor_settings, hosted_models, local_chat, netwo
 from .sandbox_options import APPROVAL_MODES, SANDBOX_NAME, SANDBOX_NAME_LIMIT, options
 
 _NEWS = ('ut1-press', 'curlie-reference', 'curlie-science')
-_DEVELOPER = (*_NEWS, 'dev-github', 'dev-python', 'dev-npmjs', 'dev-rust', 'dev-readthedocs')
+_DEVELOPER = ('dev-github', 'dev-python', 'dev-npmjs', 'dev-rust', 'dev-readthedocs')
+_ALL_GROUPS = _NEWS + _DEVELOPER
 
 
 def presets():
+    # Saved sandboxes and drafts store the actual groups. The old Developer
+    # choice therefore reopens with both lists enabled.
     return [{'id': 'model', 'label': 'Model connections only', 'groups': []},
             {'id': 'news', 'label': 'News & reference', 'groups': list(_NEWS)},
-            {'id': 'developer', 'label': 'Developer sites', 'groups': list(_DEVELOPER)}]
+            {'id': 'developer', 'label': 'Developer sites', 'groups': list(_DEVELOPER)},
+            {'id': 'both', 'label': 'News & reference + Developer sites', 'groups': list(_ALL_GROUPS)}]
 
 
 @lru_cache(maxsize=3)
@@ -28,7 +32,7 @@ def _destinations(group, cache, revision, modified):
 def sites(body):
     """Page through the current local list without refreshing or pinning a revision."""
     if (not isinstance(body, dict) or set(body) != {'group', 'query', 'page'}
-            or body['group'] not in _DEVELOPER or not isinstance(body['query'], str)
+            or body['group'] not in _ALL_GROUPS or not isinstance(body['query'], str)
             or type(body['page']) is not int or body['page'] < 1):
         raise ValueError('Choose a website category, search text and page number.')
     group = body['group']

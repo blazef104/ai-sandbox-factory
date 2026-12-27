@@ -33,6 +33,7 @@ import {
 	type Step,
 	searchRevision,
 	usesModel,
+	withoutWebsiteSearch,
 	workspaceChange,
 } from "./guided";
 import "./Guided.css";
@@ -337,7 +338,14 @@ export function CreationView({
 			else fields[key] = value;
 		}
 		delete fields.settings_revision;
-		const next = { ...edits.current };
+		const next =
+			simple &&
+			section === "destinations" &&
+			key === "website_groups" &&
+			Array.isArray(value) &&
+			!value.length
+				? withoutWebsiteSearch(edits.current)
+				: { ...edits.current };
 		if (Object.keys(fields).length)
 			next[section] = {
 				...fields,
@@ -1576,7 +1584,7 @@ export function CreationView({
 						: row.label === "Approvals"
 							? ".guided-panel select"
 							: row.step === "access"
-								? ".guided-options input:checked"
+								? ".guided-options input, .guided-restore"
 								: ".guided-panel select";
 			title.current
 				?.closest(".creation-detail")

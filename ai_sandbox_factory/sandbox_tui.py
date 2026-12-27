@@ -5039,6 +5039,7 @@ class Cockpit(App):
     NewSandbox #sandbox-name-setting { margin: 0; }
     NewSandbox.simple #sandbox-name-setting { margin-bottom: 1; }
     GuidedSetup #guided-ports { margin: 0 1 0 0; }
+    GuidedSetup #guided-groups Checkbox { width: auto; margin: 0 3 0 0; }
     #switch-mode, #setup-mode, #saved-setup { margin-left: 1; }
     .simple #workspace-help { margin-top: 1; }
     NewSandbox #new-error { margin: 1 0; }

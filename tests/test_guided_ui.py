@@ -21,6 +21,10 @@ from test_tui import FakeService
 from tui_geometry import check_checkbox_alignment, check_dropdown_layout, check_input_layout, settle_scroll
 
 
+NEWS = {'ut1-press', 'curlie-reference', 'curlie-science'}
+DEVELOPER = {'dev-github', 'dev-python', 'dev-npmjs', 'dev-rust', 'dev-readthedocs'}
+
+
 class GuidedUI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -92,6 +96,57 @@ class GuidedUI(unittest.TestCase):
         await self.pilot.pause()
         self.assertEqual(self.app.screen.guidance.selected['id'], 'chat/1')
 
+    def check_groups(self, news, developer):
+        boxes = [self.widget('#guided-' + key, Checkbox) for key in ('news', 'developer')]
+        self.assertEqual([box.value for box in boxes], [news, developer])
+        self.assertEqual(boxes[0].region.y, boxes[1].region.y)
+        self.assertLess(boxes[0].region.right, boxes[1].region.x)
+        for box in boxes:
+            self.assertIs(self.app.screen.get_widget_at(box.region.x, box.region.y)[0], box)
+        self.assertEqual(self.widget('#guided-sites').display, news or developer)
+        self.assertEqual(self.widget('#guided-search', Checkbox).disabled, not (news or developer))
+
+    async def test_independent_website_groups_review_and_restore(self):
+        async with self.open_new():
+            await self.click('#continue')
+            await self.select_local()
+            await self.click('#apply')
+            await self.check_step('access')
+            for toggle, label, groups in [
+                (None, 'News & reference', NEWS),
+                ('developer', 'News & reference + Developer sites', NEWS | DEVELOPER),
+                ('news', 'Developer sites', DEVELOPER),
+                ('developer', 'Model connections only', set()),
+            ]:
+                if toggle:
+                    await self.click('#guided-' + toggle)
+                self.check_groups(NEWS <= groups, DEVELOPER <= groups)
+                if groups == DEVELOPER:
+                    await self.click('#guided-sites')
+                    self.assertEqual(set(self.app.screen.groups), DEVELOPER)
+                    await self.click('#site-close')
+                    await self.click('#guided-search')
+                    await self.click('#guided-unrestricted')
+                    await self.click('#yes')
+                    await self.click('#apply')
+                    await self.check_step('review')
+                    self.assertIn('Unrestricted', str(self.widget('#guided-summary').render()))
+                    await self.click('#back')
+                    self.assertEqual(str(self.widget('#guided-unrestricted', Button).label), 'Restore restrictions')
+                    await self.click('#guided-unrestricted')
+                    self.check_groups(False, True)
+                    self.assertTrue(self.widget('#guided-search', Checkbox).value)
+                await self.click('#apply')
+                await self.check_step('review')
+                draft = self.app.screen.guidance.reviewed[0]
+                self.assertEqual(draft['network'], 'allowlist')
+                self.assertCountEqual(draft['options']['website_groups'], groups)
+                self.assertIn(label + ' · ', str(self.widget('#guided-summary').render()))
+                await self.click('#back')
+                await self.check_step('access')
+                self.check_groups(NEWS <= groups, DEVELOPER <= groups)
+            self.assertFalse(self.widget('#guided-search', Checkbox).value)
+
     async def test_name_and_folder_collisions_preserve_draft_and_require_a_choice(self):
         (self.state / self.name).mkdir(parents=True)
         candidate = self.name + '-2'
@@ -130,7 +185,7 @@ class GuidedUI(unittest.TestCase):
             await self.select_local()
             await self.click('#apply')
             await self.check_step('access')
-            self.assertEqual(self.widget('#guided-access', Select).value, 'news')
+            self.check_groups(True, False)
             self.assertFalse(self.widget('#guided-search', Checkbox).value)
             await self.click('#guided-sites')
             self.widget('#site-group', Select).value = 'curlie-reference'
@@ -150,14 +205,9 @@ class GuidedUI(unittest.TestCase):
             await self.click('#guided-unrestricted')
             self.assertIsInstance(self.app.screen, Confirm)
             await self.pilot.press('escape')
-            self.assertEqual(self.widget('#guided-access', Select).value, 'news')
-            await self.click('#guided-unrestricted')
-            await self.click('#yes')
-            self.assertEqual(self.widget('#guided-access', Select).value, 'unrestricted')
-            self.widget('#guided-access', Select).value = 'developer'
-            await self.pilot.pause()
-            self.assertEqual(self.widget('#guided-access', Select).query_one(OptionList).option_count,
-                             len(simple_setup.presets()))
+            self.check_groups(True, False)
+            await self.click('#guided-developer')
+            await self.click('#guided-news')
             self.widget('#guided-search', Checkbox).value = True
             await self.click('#apply')
             await self.check_step('review')
@@ -173,8 +223,7 @@ class GuidedUI(unittest.TestCase):
             await self.check_step('review')
             self.assertIn(self.name + '-new', str(self.widget('#guided-summary').render()))
             await self.click('#edit-access')
-            self.widget('#guided-access', Select).value = 'model'
-            await self.pilot.pause()
+            await self.click('#guided-developer')
             self.assertFalse(self.widget('#guided-search', Checkbox).value)
             self.assertTrue(self.widget('#guided-search', Checkbox).disabled)
             await self.click('#apply')
@@ -200,7 +249,7 @@ class GuidedUI(unittest.TestCase):
         (prior/'config.json').write_text(json.dumps({
             'name': prior.name, 'primary_agent': 'hermes', 'local_model_ports': '8008',
             'workspace': '/never/copied', 'allowlist': 'other.invalid:443',
-            'options': {'website_groups': simple_setup.presets()[2]['groups']}}))
+            'options': {'website_groups': sorted(NEWS | DEVELOPER)}}))
         async with self.open_new((120, 40)):
             await self.click('#saved-setup')
             await self.click('#saved-use')
@@ -211,7 +260,8 @@ class GuidedUI(unittest.TestCase):
             await self.select_local()
             await self.click('#apply')
             await self.check_step('review')
-            self.assertIn('Developer sites', str(self.widget('#guided-summary').render()))
+            self.assertIn('News & reference + Developer sites', str(self.widget('#guided-summary').render()))
+            self.assertCountEqual(self.app.screen.guidance.reviewed[0]['options']['website_groups'], NEWS | DEVELOPER)
             await self.click('#back')
             await self.check_step('model')
             await self.click('#back')
@@ -225,6 +275,7 @@ class GuidedUI(unittest.TestCase):
             self.assertEqual(self.app.screen.guidance.selected['id'], 'chat/1')
             await self.click('#apply')
             await self.check_step('access')
+            self.check_groups(True, True)
             await self.click('#apply')
             await self.check_step('review')
             self.assertNotIn('other.invalid', str(self.widget('#guided-summary').render()))
@@ -236,6 +287,12 @@ class GuidedUI(unittest.TestCase):
             await self.check_step('review')
             self.assertNotIn('Developer sites', str(self.widget('#guided-summary').render()))
             self.assertNotIn('dev-python', self.app.screen.guidance.reviewed[0]['options']['website_groups'])
+            await self.click('#edit-access')
+            self.assertFalse(self.widget('#guided-groups').display)
+            self.assertIn('Custom sites', str(self.widget('#guided-access-help').render()))
+            await self.click('#apply')
+            self.assertCountEqual(self.app.screen.guidance.reviewed[0]['options']['website_groups'],
+                                  (NEWS | DEVELOPER) - {'dev-python'})
             self.assertFalse(self.service.calls)
 
     async def test_opencode_hosted_switch_preserves_inactive_port_and_excludes_secrets(self):

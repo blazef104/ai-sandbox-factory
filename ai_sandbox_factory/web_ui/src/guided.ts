@@ -76,6 +76,35 @@ export function accessPreset(
 	return simple.presets.find((p) => !!groups && equal(groups, p.groups));
 }
 
+// Derive checks from the stored grant, including older setups that used
+// a single Developer choice for the union of both lists.
+export function websiteLists(simple: Simple, selected: string[]) {
+	return simple.presets
+		.filter(({ id }) => id === "news" || id === "developer")
+		.map(({ id, label, groups }) => {
+			const checked = groups.every((group) => selected.includes(group));
+			const next = checked
+				? selected.filter((group) => !groups.includes(group))
+				: [...new Set([...selected, ...groups])];
+			return { id, label, checked, next };
+		});
+}
+
+// Search toggles from other agents stay in the same draft. Clearing all
+// website access must also turn those off if the user switches back.
+export function withoutWebsiteSearch(edits: Edits): Edits {
+	const next = { ...edits };
+	for (const [section, fields] of Object.entries(edits)) {
+		if (!section.endsWith("-search")) continue;
+		const key =
+			section === "web-search"
+				? "enabled"
+				: section.replace(/-search$/, "_web_search");
+		if (fields[key] === true) next[section] = { ...fields, [key]: false };
+	}
+	return next;
+}
+
 export function providers(controls: Control[]) {
 	return flatten(controls).filter(
 		(c) => c.id.startsWith("hosted:") || c.id.startsWith("model-provider:"),

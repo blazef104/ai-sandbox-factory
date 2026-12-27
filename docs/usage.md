@@ -19,13 +19,15 @@ and the sandbox may be able to use other models it serves. If a key is required,
 set it for that server and choose the model after startup. If Factory cannot
 confirm a selection, check **Models** before opening the client.
 
-Choose a website list separately from the model connection.
+Choose either website list, both or neither. **News & reference** starts
+checked. Clear it to give an agent access to developer sites alone.
 
 | Access | What the agent can reach |
 | --- | --- |
-| Model connections only | Required model or sign-in services. No additional website categories or optional search. |
-| News & reference | Adds the press, reference and science lists. |
-| Developer sites | Adds GitHub, Python, npm, Rust and Read the Docs to News & reference. |
+| Neither list | Required model or sign-in services only. No additional websites or optional search. |
+| News & reference | Press, reference and science sites. |
+| Developer sites | GitHub, Python, npm, Rust and Read the Docs. |
+| Both lists | All eight categories from the two lists. |
 
 Inspect the included categories to search the current local lists. A leading dot
 includes subdomains. Lists can refresh at creation. Allowed sites can receive
@@ -40,7 +42,7 @@ the network rules. Pi starts with automatic review. Choose interactive review or
 manual approval if you want to participate in decisions. Other agents show their
 own approval behaviour.
 
-**Use saved setup…** suggests the agent, local ports, website list and approval
+**Use saved setup…** suggests the agent, local ports, website lists and approval
 setting from a compatible restricted sandbox. Pick a fresh workspace and confirm
 the model or sign-in, then check Review. Credentials, extra folders, search,
 custom destinations and other grants are excluded. Use [Copy settings](#copy-a-setup-to-a-new-sandbox)

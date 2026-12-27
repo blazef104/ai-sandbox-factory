@@ -1,10 +1,14 @@
 import { expect, it } from "vitest";
 import {
+	accessPreset,
 	canGuide,
 	chosenModel,
+	type Edits,
 	modelIssue,
 	refreshModels,
 	searchRevision,
+	websiteLists,
+	withoutWebsiteSearch,
 	workspaceChange,
 } from "./guided";
 import type { Control } from "./types";
@@ -116,6 +120,59 @@ it("keeps custom destination rules and multiple model connections in Expert", ()
 	).toMatch(/multiple/);
 });
 
+it("defaults to news, keeps the two website lists independent and recognises older combined grants", () => {
+	const news = ["press", "reference"];
+	const developer = ["git", "packages"];
+	const both = [...news, ...developer];
+	const controls: Control[] = [
+		{
+			...control("destinations"),
+			fields: [
+				{
+					key: "website_groups",
+					value: news,
+					label: "Allowed sites",
+					type: "multi",
+				},
+			],
+		},
+	];
+	const simple = {
+		controls,
+		values: {},
+		saved: [],
+		workspace_root: "/projects",
+		presets: Object.entries({ model: [], news, developer, both }).map(
+			([id, groups]) => ({ id, groups, label: id }),
+		),
+	};
+	const access = (website_groups?: string[]) => {
+		const edits: Edits = website_groups
+			? { destinations: { website_groups } }
+			: {};
+		const preset = accessPreset(simple, controls, edits);
+		const lists = websiteLists(simple, preset?.groups || []);
+		expect(lists.map(({ id }) => id)).toEqual(["news", "developer"]);
+		return {
+			id: preset?.id,
+			checks: lists.map(({ checked }) => checked),
+			toggle: lists.map(({ next }) => next),
+		};
+	};
+	const initial = access();
+	expect(initial.checks).toEqual([true, false]);
+	expect(access(initial.toggle[0]).id).toBe("model");
+	expect(access(initial.toggle[1]).id).toBe("both");
+	const legacy = access([...both].reverse());
+	expect(legacy.checks).toEqual([true, true]);
+	const onlyDeveloper = access(legacy.toggle[0]);
+	expect(onlyDeveloper.id).toBe("developer");
+	expect(onlyDeveloper.checks).toEqual([false, true]);
+	expect(access(onlyDeveloper.toggle[0]).id).toBe("both");
+	expect(access(onlyDeveloper.toggle[1]).checks).toEqual([false, false]);
+	expect(access(legacy.toggle[1]).id).toBe("news");
+});
+
 it("carries only the simple search toggle across agents with different search forms", () => {
 	const search = { enabled: true, settings_revision: "one" };
 	const controls = [{ ...control("web-search"), settings_revision: "two" }];
@@ -124,4 +181,23 @@ it("carries only the simple search toggle across agents with different search fo
 	).toEqual({ enabled: true, settings_revision: "two" });
 	const expert = { "web-search": { ...search, search_mode: "auto" } };
 	expect(searchRevision(controls, expert)).toBe(expert);
+});
+
+it("clears search for inactive agents without changing provider or other settings", () => {
+	const before = {
+		"web-search": {
+			enabled: true,
+			settings_revision: "one",
+			search_mode: "exa",
+		},
+		"codex-search": { codex_web_search: true },
+		"search-provider:exa": { included: true },
+		"hosted:example": { enabled: true },
+	};
+	expect(withoutWebsiteSearch(before)).toEqual({
+		...before,
+		"web-search": { ...before["web-search"], enabled: false },
+		"codex-search": { codex_web_search: false },
+	});
+	expect(before["web-search"].enabled).toBe(true);
 });

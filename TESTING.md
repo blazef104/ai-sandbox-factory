@@ -449,9 +449,10 @@ target=$(mktemp -d)
 FACTORY_TEST_PRIVATE_INSTALL="$target" .venv/bin/python tests/browser_manager_models.py --output "$target/results"
 ```
 
-The Simple browser check covers keyboard navigation, draft edits, restricted
-access, hosted choices, the saved setup shortcut and responsive layouts through
-Review. The models check creates a uniquely named sandbox through Simple setup, filters
+The Simple browser check covers keyboard navigation, draft edits, all four
+website list combinations, restoring restrictions, hosted choices, the saved
+setup shortcut and responsive layouts through Review. The models check creates
+a uniquely named sandbox through Simple setup, filters
 duplicate IDs across two local servers and verifies that only the chosen port
 was granted and the second model selected before Open. Use `--expert` for the
 full form or `--unrestricted` for Expert with unrestricted networking.

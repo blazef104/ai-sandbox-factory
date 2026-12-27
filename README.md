@@ -69,8 +69,9 @@ a custom container profile or multiple model connections.
 2. **Model** — For Pi, Hermes or OpenCode, enter your [local server](docs/usage.md#local-models)
    port and choose **Find models**, or connect a [hosted provider](docs/hosted-models.md)
    or installed plugin. Codex, Claude Code and Antigravity show [Sign-in](docs/usage.md#choose-a-coding-agent) instead.
-3. **Access** — Choose the websites the agent can reach. The default allows news
-   and reference sites. Search is a separate choice for supported agents.
+3. **Access** — Choose **News & reference**, **Developer sites**, both or
+   neither. Only News & reference starts checked. Search is a separate choice
+   for supported agents.
 4. **Review** — Check the workspace, model, access and approvals. Choose
    **Create and start sandbox**. If the connection needs a model selection,
    choose it in **Models** after startup.
