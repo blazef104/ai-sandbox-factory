@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import secrets
 import fcntl
 import io
 import subprocess
@@ -591,7 +592,7 @@ class JobReceipt(unittest.TestCase):
         for changes, effect in (({'expected_aws_installation':'restart'}, 'replace'),
                                 ({'native_approval':'manual'}, 'restart')):
             with self.subTest(changes=changes), tempfile.TemporaryDirectory() as temporary:
-                state = Path(temporary) / 'example'; state.mkdir()
+                state = Path(temporary) / ('receipt-' + secrets.token_hex(8)); state.mkdir()
                 write_json(state / 'config.json', {'network':'unrestricted'})
                 (state / 'allowlist.txt').touch()
                 plan = {'operation':'update', 'revision':'fixture', 'runtime_effect':'restart', 'changes':changes}
@@ -605,7 +606,7 @@ class JobReceipt(unittest.TestCase):
                 ('profile-fork', {'destination': '/tmp/profile copy'}, ['--directory', '/tmp/profile copy']),
                 ('profile-apply', {'profile_revision': '0123456789abcdef'}, ['--revision', '0123456789abcdef'])):
             with self.subTest(operation=operation), tempfile.TemporaryDirectory() as temporary:
-                state = Path(temporary) / 'example'
+                state = Path(temporary) / ('receipt-' + secrets.token_hex(8))
                 state.mkdir()
                 write_json(state / 'config.json', {'network': 'unrestricted'})
                 (state / 'allowlist.txt').touch()
@@ -620,7 +621,7 @@ class JobReceipt(unittest.TestCase):
                     run.return_value.returncode = 0
                     browser_shell.run_job(state, plan['revision'], os.dup(lock.fileno()))
                 self.assertEqual(run.call_args.args[0], browser_shell.command(
-                    state, operation, 'example', '--settings-revision', plan['revision'], *flags))
+                    state, operation, state.name, '--settings-revision', plan['revision'], *flags))
                 job = json.loads((directory / 'job.json').read_text())
                 self.assertEqual((job['status'], job['effect']), ('succeeded', 'replace'))
 

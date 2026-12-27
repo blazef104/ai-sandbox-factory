@@ -431,6 +431,15 @@ native tool activation and formatting when wrapping execution.
 
 ## Async work and test isolation
 
+HARD GATE — concurrent test runs must never contend for synthetic sandbox
+names. Keep each geometry runner's operation locks private from discovery
+through cleanup, including preflight, focused tests and shards. Real child
+workers must share their fixture's locks. Give fixtures that use host locks
+unique sandbox names per run, including across Python versions and checkouts.
+Prove that independent runners can hold the same name concurrently and that
+a competing operation inside one fixture still fails. Never weaken production
+locks, retry a collision as a substitute for isolation or bypass this preflight.
+
 HARD GATE — validate declared test dependencies in a fresh environment before
 publishing changes or starting expensive verification. Install only the project's
 `test` extra, then run the existing preflight, including full test discovery.

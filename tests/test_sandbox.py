@@ -546,9 +546,12 @@ class ListTests(unittest.TestCase):
         return folder
 
     def test_list_and_remove_interrupted_creation_after_process_dies(self):
-        from ai_sandbox_factory import creation
+        from ai_sandbox_factory import creation, host_platform, operation_locks
         from uuid import uuid4
 
+        # The independent worker and real delete CLI use the host lock for
+        # this unique name. The inventory reader must see that same lock.
+        self.enterContext(patch.object(operation_locks, 'private_runtime_dir', host_platform.private_runtime_dir))
         worker_code = '''
 import sys
 from pathlib import Path

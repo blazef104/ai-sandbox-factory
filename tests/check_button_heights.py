@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ APPROVED_HEIGHTS = {}
 ROOT = Path(__file__).resolve().parents[1]
 # Keep this small and unconditional: producer-path filters can miss a new caller.
 PREFLIGHT_TESTS = (
+    'test_check_preflight.RunnerOwnership.test_parallel_runners_isolate_sandbox_locks',
     'test_tui_layout.TUILayoutTests.test_create_and_edit_share_category_names_and_order',
     'test_cli_parity',
     'test_settings_controls.Controls.test_every_setting_is_exposed_or_has_an_explicit_dedicated_flow',
@@ -88,7 +90,20 @@ def run_tests():
 
 def main():
     sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
-    if sys.argv[1:] == ['--preflight'] and not (check_syntax(ROOT) and check_discovery()):
+    if sys.argv[1:] == ['--preflight'] and not check_syntax(ROOT):
+        return False
+    from ai_sandbox_factory import operation_locks
+
+    # Synthetic sandbox names repeat across interpreters, shards and checkouts.
+    # Keep real file locking, including conflicts inside this run. Fixtures
+    # launching actual workers supply their own shared directory or unique name.
+    with tempfile.TemporaryDirectory(prefix='factory-test-locks-') as folder:
+        with patch.object(operation_locks, 'private_runtime_dir', lambda: Path(folder)):
+            return run_suite()
+
+
+def run_suite():
+    if sys.argv[1:] == ['--preflight'] and not check_discovery():
         return False
     resize = Button._size_updated
     violations = set()
