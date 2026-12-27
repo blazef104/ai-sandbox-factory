@@ -485,7 +485,9 @@ def review_groups(draft, profile):
                   ('Speech language', voice_output.QWEN_LANGUAGES.get(selected['voice_output_voice'], 'Not selected'))
                   if voice_output.language_choice(selected['voice_output_source'], selected['voice_output_model'])
                   else ('Voice', selected['voice_output_voice']))]
-             if selected['voice_output'] else [])] if agent == 'hermes' else [])])
+             if selected['voice_output'] else []),
+           ('Image generation', selected['image_model'] + ' · local port ' + selected['image_port']
+            if selected['image_generation'] else 'Off')] if agent == 'hermes' else [])])
     add(settings_catalog.CATEGORIES['skills'].label, [('Additional skills', ', '.join(draft.get('library_skills', []) + [row['name'] for row in draft.get('extra_skills', []) if row['name'] not in draft.get('remove_skills', [])]) or 'None'),
         ('Skill source', draft.get('skill_repo') or 'None'), ('Skill subfolder', draft.get('skill_path') or 'Repository root'),
         ('Disabled skills', ', '.join(selected['disabled_skills']) or 'None')])

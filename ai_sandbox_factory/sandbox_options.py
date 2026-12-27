@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
-from . import web_access, network_groups, communications, git_settings, voice_input, voice_output
+from . import web_access, network_groups, communications, git_settings, voice_input, voice_output, image_generation
 from .settings_catalog import CATEGORIES, INSTALL_SYSTEM_PACKAGES, NETWORK_PATH
 from .containers.dev.shared import request_contract
 
@@ -40,7 +40,7 @@ APPROVAL_MODES = {
             'skips approval prompts and reviewer checks. To run Bash directly in the main agent sandbox, '
             'turn off the inner sandbox too. If you leave it on, Bash stays inside it.'),
 }
-DEFAULTS = {**voice_input.DEFAULTS, **voice_output.DEFAULTS, 'approval': 'automatic', 'approval_model': 'current', 'native_approval': 'automatic', 'inner_sandbox': True, 'goals': True,
+DEFAULTS = {**voice_input.DEFAULTS, **voice_output.DEFAULTS, **image_generation.DEFAULTS, 'approval': 'automatic', 'approval_model': 'current', 'native_approval': 'automatic', 'inner_sandbox': True, 'goals': True,
             'scheduling': True, 'question_forms': True, 'browser': True, 'codex_web_search': False,
             'claude_web_search': False, 'agy_web_search': False, 'hermes_read_pages': False,
             'hermes_hosted_connectors': False,
@@ -125,6 +125,7 @@ def options(value=None):
         result.update(knowledge_embedding_provider='', knowledge_embedding_url='', knowledge_embedding_model='')
     result.update(voice_input.settings(result))
     result.update(voice_output.settings(result))
+    result.update(image_generation.settings(result))
     disabled = result['disabled_skills']
     if not isinstance(disabled, list) or any(x not in SKILLS for x in disabled):
         raise ValueError('Unknown disabled skill')

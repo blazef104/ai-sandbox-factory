@@ -123,6 +123,15 @@ class PublicCreation(CliCase):
         self.assertEqual(out, '')
         return err
 
+    def test_image_service_is_optional_and_independent_from_chat(self):
+        self.assertIn('requires Hermes', self.refused('--hermes-images', '9123', 'fixture-image',
+                                                     config={'primary_agent': 'pi'}))
+        draft, *_ = self.started('--hermes-images', '9123', 'fixture-image',
+                                 config={'primary_agent': 'hermes', 'local_model_ports': '8000'})
+        self.assertTrue(draft['options']['image_generation'])
+        self.assertEqual(draft['options']['image_model'], 'fixture-image')
+        self.assertEqual(draft['local_model_ports'], '8000')
+
     def test_hosted_connectors_require_hermes(self):
         err = self.refused('--hermes-hosted-connectors', config={'primary_agent': 'pi'})
         self.assertIn('require a Hermes sandbox', err)
@@ -857,6 +866,13 @@ class SupervisedUpdates(CliCase):
     def setUp(self):
         super().setUp()
         self.sandbox()
+
+    def test_image_choice_reaches_update_worker(self):
+        for flags in (['--hermes-images', '9123', 'fixture-image'], ['--no-hermes-images']):
+            with patch.object(operations.Service, 'run_update', autospec=True) as update:
+                code, _, err = self.cli('update', 'demo', *flags)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(update.call_args.args[1], ['update', 'demo', *flags])
 
     def test_connector_choice_reaches_update_worker(self):
         for flag in ('--hermes-hosted-connectors', '--no-hermes-hosted-connectors'):

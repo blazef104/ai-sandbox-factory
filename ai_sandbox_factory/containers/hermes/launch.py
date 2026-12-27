@@ -150,6 +150,11 @@ def main():
     if runtime.get('transcribe_wav') and config['stt']['enabled']:
         config['stt'] = {'enabled': True, 'provider': 'factoryasr', 'providers': {'factoryasr': {
             'type': 'command', 'command': '/usr/local/bin/hermes-transcribe {input_path} {output_path}'}}}
+    if images := runtime.get('image_generation'):
+        # The OpenAI client requires a key even for a local, unauthenticated service.
+        os.environ['FACTORY_LOCAL_IMAGE_KEY'] = 'not-needed'
+        config['image_gen'] = {'provider': 'openai', 'model': images['model'],
+                               'openai': {**images, 'key_env': 'FACTORY_LOCAL_IMAGE_KEY'}}
     if speech := runtime.get('synthesis'):
         # Streaming and whole-message playback have separate provider selectors.
         config['voice'] = {'client_direct': False}

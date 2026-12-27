@@ -1,7 +1,7 @@
 """Service choices compiled for a new sandbox before its private state exists."""
 from . import (advisor_credentials, browser_features, connector_controls, connectors, document_search_controls, editor_controls, editor_settings,
                host_platform, primary_workspace, repositories, sandbox_advisors, sandbox_ssh,
-               settings_controls, voice_input, voice_output)
+               image_generation, settings_controls, voice_input, voice_output)
 from .sandbox_options import options
 
 
@@ -72,6 +72,10 @@ def controls(draft, model_config, *, recipients=None):
                             [spec.describe(draft, None) for spec in model_specs if spec.key in voice_input.DEFAULTS]))
         result.append(_form('voice-output', 'models', 'Voice output',
                             [spec.describe(draft, None) for spec in model_specs if spec.key in voice_output.DEFAULTS]))
+        group = settings_controls.IMAGE_GROUP
+        fields = [{**spec.describe(draft, None), 'group': group['id']}
+                  for spec in model_specs if spec.key in image_generation.DEFAULTS]
+        result.append({**_form(group['id'], 'models', group['label'], fields), 'groups': [dict(group)]})
     if primary_workspace.agent(draft) != 'pi':
         return result
     selected = options(draft.get('options'))
@@ -97,7 +101,7 @@ def controls(draft, model_config, *, recipients=None):
 
 
 def owns(section):
-    return section in ('communications', 'advisors', 'voice-input', 'voice-output', 'document-search', 'editor-connection', 'hermes-mobile', 'ssh-setup') or section.startswith(('connector:', 'repository-key:'))
+    return section in ('communications', 'advisors', 'voice-input', 'voice-output', 'image-generation', 'document-search', 'editor-connection', 'hermes-mobile', 'ssh-setup') or section.startswith(('connector:', 'repository-key:'))
 
 
 def _token(intents, group, target, routing):
@@ -201,6 +205,8 @@ def apply_sections(draft, rows, model_config, intents, *, for_cleanup=False):
         settings.update(voice_output.settings({**settings, **by_section['voice-output']}))
         if not for_cleanup:
             voice_output.runtime({**draft, 'options': settings})
+    if not for_cleanup and primary_workspace.agent(draft) == 'hermes' and 'image-generation' in by_section:
+        settings.update(image_generation.settings({**settings, **by_section['image-generation']}))
     draft['options'] = options(settings)
 
 

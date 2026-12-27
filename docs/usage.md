@@ -98,6 +98,25 @@ Save keys in Factory’s Web Search defaults to reuse them in new sandboxes.
 Factory keeps managed keys in the credential companion. A sandbox copy includes
 keys only when you select that option. Reopen Hermes after changing providers.
 
+#### Local images in Hermes
+
+In New sandbox, expand **Image generation** under **Models**. For an existing
+Hermes sandbox, look under **Model Providers** in Settings. Turn on the switch
+and enter the port of a local
+OpenAI-compatible image server, then choose **Find image models** or type its
+model ID. Discovery lists models advertising text input and image output.
+Editing also requires support for `/v1/images/edits` on that server.
+
+```sh
+ai-sandbox-factory models images --port 8093
+ai-sandbox-factory update my-hermes --hermes-images 8093 MODEL_ID
+ai-sandbox-factory update my-hermes --no-hermes-images
+```
+
+You can also pass `--hermes-images PORT MODEL_ID` to `create`. Leave image-only
+ports out of Local model ports. Turning this setting off removes the managed
+image routes and leaves the chat model and photo input unchanged.
+
 #### Hosted connectors in Hermes
 
 **Allow Nous-hosted connectors** is off by default. In New sandbox or Settings,

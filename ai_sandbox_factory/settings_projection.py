@@ -36,7 +36,8 @@ OPTION_POLICY = {
         'website_groups', 'communications', 'knowledge_embedding', 'knowledge_embedding_provider',
         'knowledge_embedding_url', 'knowledge_embedding_model', 'voice_input', 'voice_input_port',
         'voice_input_model', 'voice_input_language', 'voice_input_source', 'voice_input_url',
-        'voice_output', 'voice_output_source', 'voice_output_port', 'voice_output_model', 'voice_output_voice'}),
+        'voice_output', 'voice_output_source', 'voice_output_port', 'voice_output_model', 'voice_output_voice',
+        'image_generation', 'image_port', 'image_model'}),
     'recipient': frozenset({'git_identity', 'hermes_hosted_connectors'}),
     'without_keys': frozenset({'web_access'}),
 }

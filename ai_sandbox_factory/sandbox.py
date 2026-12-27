@@ -1471,6 +1471,8 @@ def _create(args, state):
     if (getattr(args, 'knowledge_embedding_url', None) or getattr(args, 'knowledge_embedding_model', None)) and selected_options.get('knowledge_embedding') != 'endpoint':
         raise ValueError('Use --knowledge-embedding endpoint with the embedding server URL and model ID.')
     selected_options = options(selected_options)
+    if selected != 'hermes' and selected_options['image_generation']:
+        raise ValueError('Local image generation requires Hermes.')
     if selected != 'hermes' and selected_options['hermes_hosted_connectors']:
         raise ValueError('Hosted connectors require a Hermes sandbox.')
     workspace = directory(args.workspace)
@@ -1703,7 +1705,7 @@ def prepare_options(config, state):
     })
     agent = primary_workspace.agent(config)
     if agent in ('hermes', 'opencode'):
-        from . import voice_input, voice_output
+        from . import image_generation, voice_input, voice_output
         endpoints = {}
         for name, route in inference.routes(config).items():
             prefix = route.get('basePath', '')
@@ -1721,6 +1723,7 @@ def prepare_options(config, state):
         } if agent == 'opencode' else {
             'endpoints': endpoints,
             'synthesis': voice_output.runtime(config),
+            'image_generation': image_generation.runtime(config),
             'transcribe_wav': (selected['voice_input'] and selected['voice_input_source'] == 'local'
                                and voice_input.qwen_asr(selected['voice_input_model'])),
             'speech': {'enabled': True, 'provider': 'openai',
@@ -2479,6 +2482,8 @@ def main(*, startup_notice=''):
     new.add_argument('--local-model-ports', help='Host-loopback model ports, e.g. 8000 or 8000-8003; rootless Podman only')
     hosted_connectors = dict(action=argparse.BooleanOptionalAction, default=None,
                              help='Allow Nous-hosted connectors such as Gmail in Hermes (off by default)')
+    image_args = dict(nargs=2, metavar=('PORT', 'MODEL'), help='Use a local image server for Hermes generation and editing')
+    new.add_argument('--hermes-images', **image_args)
     new.add_argument('--hermes-hosted-connectors', **hosted_connectors)
     new.add_argument('--hermes-mobile-port', metavar='PORT', help='Enable the signed-in Hermes Mobile gateway on localhost')
     new.add_argument('--editor', choices=('browser', 'cli', 'pi'), help='Client to open: browser or cli (pi is an alias for cli)')
@@ -2576,6 +2581,8 @@ def main(*, startup_notice=''):
         if command == 'update':
             choice = cmd.add_mutually_exclusive_group(required=True)
             choice.add_argument('--settings-file', help='JSON object with editable saved settings; use - for stdin')
+            choice.add_argument('--hermes-images', **image_args)
+            choice.add_argument('--no-hermes-images', action='store_true', help='Turn off Factory-managed image generation')
             choice.add_argument('--hermes-hosted-connectors', **hosted_connectors)
             cmd.add_argument('--preview', action='store_true', help='Inspect requested settings and runtime effects without applying them')
             cmd.add_argument('--revision', help='Apply only if settings still match the revision returned by --preview')
@@ -2676,7 +2683,7 @@ def main(*, startup_notice=''):
             parser.error('--replace-conflicts requires --start')
         if not args.creation_token and (args.start or args.config or args.use_defaults or args.json
                                         or args.from_settings or args.hermes_mobile_port is not None
-                                        or args.hermes_hosted_connectors is not None):
+                                        or args.hermes_images or args.hermes_hosted_connectors is not None):
             with cli_lifecycle.creation_draft(args) as draft:
                 if args.start:
                     return cli_lifecycle.start_creation(args, draft)

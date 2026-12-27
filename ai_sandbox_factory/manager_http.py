@@ -266,6 +266,9 @@ class HTTP:
                         value = await self.metadata_catalogue(loader, body)
                     elif request.method == 'POST' and path == '/api/voice/catalogue':
                         value = await self.speech_catalogue(body)
+                    elif request.method == 'POST' and path == '/api/images/catalogue':
+                        from . import image_generation
+                        value = await self.metadata_catalogue(image_generation.discover, body)
                     elif request.method == 'GET' and path == '/api/creation':
                         value = await asyncio.to_thread(self.application.creation_metadata)
                     elif request.method == 'POST' and path == '/api/creation/import':

@@ -1232,6 +1232,12 @@ export function CreationView({
 						child.fields.find((field) => field.key === "enabled")?.value;
 					if (enabled) parts.push(child.label);
 				}
+			} else if (control.id === "image-generation") {
+				if (
+					displayedEdits[control.id]?.image_generation ??
+					control.fields.find((f) => f.key === "image_generation")?.value
+				)
+					parts.push("Image generation on");
 			} else if (control.id === "voice-output") {
 				if (
 					displayedEdits[control.id]?.voice_output ??
@@ -1709,7 +1715,9 @@ export function CreationView({
 													<ControlFields
 														key={c.id}
 														showHeading={
-															c.label !== group.label && c.id !== "advisors"
+															c.label !== group.label &&
+															c.id !== "advisors" &&
+															c.id !== "image-generation"
 														}
 														control={c}
 														edits={displayedEdits}

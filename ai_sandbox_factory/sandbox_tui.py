@@ -3565,6 +3565,21 @@ class SettingsForm(Screen):
                              collapsed=True, id='voice-output-section', classes='spaced-form-fields'):
                 yield Checkbox('Enable voice output in Hermes', value=selected['voice_output'], id='output-enabled')
                 yield VoiceOutputFields(selected)
+            from . import image_generation
+            from .image_generation_ui import ImageFields
+            with Collapsible(title=image_generation.LABEL + ' · ' + ('On' if selected['image_generation'] else 'Off'),
+                             collapsed=True, id='image-section', classes='spaced-form-fields'):
+                yield Checkbox(image_generation.ENABLE, value=selected['image_generation'], id='image-enabled')
+                yield ImageFields(selected)
+
+    @on(Checkbox.Changed, '#image-enabled')
+    def image_generation_changed(self, event):
+        if live_event_control(self, event.checkbox) and event.value == event.checkbox.value:
+            from .image_generation_ui import ImageFields
+            self.query_one('#image-section', Collapsible).title = 'Image generation · ' + ('On' if event.value else 'Off')
+            fields = self.query_one(ImageFields)
+            fields.display = event.value
+            fields.refresh_port()
 
     @on(Checkbox.Changed, '#output-enabled')
     def voice_output_changed(self, event):
@@ -4211,6 +4226,8 @@ class SettingsForm(Screen):
         if self.primary == 'hermes':
             from .voice_input_ui import VoiceOutputFields
             selected.update(voice_output=check('output-enabled'), **self.query_one(VoiceOutputFields).collect())
+            from .image_generation_ui import ImageFields
+            selected.update(self.query_one(ImageFields).collect(), image_generation=check('image-enabled'))
         selected['disabled_skills'] = [s for s in SKILLS if
             (s in PROFILE_SKILLS.get(self.profile_name, []) and not check('skill-' + s))
             or (s not in PROFILE_SKILLS.get(self.profile_name, []) and s in selected['disabled_skills'])]

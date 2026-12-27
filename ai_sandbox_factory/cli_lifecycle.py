@@ -227,6 +227,12 @@ def complete_draft(value, args, *, staged_inputs=None, defaults=None, workspace_
     draft.setdefault('working_directory', '.')
     draft.setdefault('extra_folders', [])
     draft.setdefault('primary_agent', 'pi')
+    if images := getattr(args, 'hermes_images', None):
+        from . import image_generation
+        if draft['primary_agent'] != 'hermes':
+            raise ValueError('Local image generation requires Hermes.')
+        draft['options'].update(image_generation.settings(
+            dict(image_generation=True, image_port=images[0], image_model=images[1])))
     if draft['primary_agent'] in ('hermes', 'opencode'):
         draft['primary_auth'] = 'login'
         if draft['primary_agent'] == 'hermes':
@@ -606,6 +612,10 @@ def supervise(args):
         value = getattr(args, field, None)
         if value is not None:
             command += [flag, str(value)]
+    if images := getattr(args, 'hermes_images', None):
+        command += ['--hermes-images', *images]
+    if getattr(args, 'no_hermes_images', False):
+        command.append('--no-hermes-images')
     for field in ('browser','subagents','hermes_hosted_connectors'):
         value = getattr(args, field, None)
         if value is not None:
@@ -632,6 +642,10 @@ def supervise(args):
 
 
 def update_input(args):
+    if images := getattr(args, 'hermes_images', None):
+        return dict(image_generation=True, image_port=images[0], image_model=images[1])
+    if getattr(args, 'no_hermes_images', False):
+        return {'image_generation': False}
     if args.hermes_hosted_connectors is not None:
         return {'hermes_hosted_connectors': args.hermes_hosted_connectors}
     return read_json(args.settings_file)
