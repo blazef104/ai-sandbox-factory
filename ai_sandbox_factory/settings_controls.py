@@ -125,6 +125,10 @@ def groups(config):
     else:
         result['web-search'] = (settings_catalog.WEB_SEARCH_LABEL, (
             Field(primary_workspace.WEB_SEARCH_OPTIONS[selected], settings_catalog.CONTROL_LABELS['native_web_search'], option=True),))
+    if selected == 'hermes':
+        result['hermes-connectors'] = ('Hosted connectors', (
+            Field('hermes_hosted_connectors', settings_catalog.HERMES_HOSTED_LABEL, option=True,
+                  help=settings_catalog.HERMES_HOSTED_HELP),))
     if 'primary-browser' in settings_catalog.categories(selected):
         result['browser'] = ('Browser', (Field('browser', settings_catalog.CONTROL_LABELS['native_browser'], option=True,
             help='Use the viewer link from the agent to see and interact with the browser inside the sandbox.'),))

@@ -1471,6 +1471,8 @@ def _create(args, state):
     if (getattr(args, 'knowledge_embedding_url', None) or getattr(args, 'knowledge_embedding_model', None)) and selected_options.get('knowledge_embedding') != 'endpoint':
         raise ValueError('Use --knowledge-embedding endpoint with the embedding server URL and model ID.')
     selected_options = options(selected_options)
+    if selected != 'hermes' and selected_options['hermes_hosted_connectors']:
+        raise ValueError('Hosted connectors require a Hermes sandbox.')
     workspace = directory(args.workspace)
     host_platform.validate_data_path(workspace)
     shared = directory(args.pi_config) if args.pi_config else None
@@ -1726,6 +1728,7 @@ def prepare_options(config, state):
                                   'api_key': 'not-needed', 'model': selected['voice_input_model'],
                                   'language': selected['voice_input_language']}} if selected['voice_input'] else {'enabled': False},
             'read_pages': selected['hermes_read_pages'],
+            'hosted_connectors': selected['hermes_hosted_connectors'],
             'working_directory': folders.container_cwd(config),
         })
     write_json(target / 'web-providers.json', selected['web_access'])
@@ -2474,6 +2477,9 @@ def main(*, startup_notice=''):
     new.add_argument('--system-prompt-file', help='JSON file containing a system prompt name and text')
     new.add_argument('--start', action='store_true', help='Build images and start after creation')
     new.add_argument('--local-model-ports', help='Host-loopback model ports, e.g. 8000 or 8000-8003; rootless Podman only')
+    hosted_connectors = dict(action=argparse.BooleanOptionalAction, default=None,
+                             help='Allow Nous-hosted connectors such as Gmail in Hermes (off by default)')
+    new.add_argument('--hermes-hosted-connectors', **hosted_connectors)
     new.add_argument('--hermes-mobile-port', metavar='PORT', help='Enable the signed-in Hermes Mobile gateway on localhost')
     new.add_argument('--editor', choices=('browser', 'cli', 'pi'), help='Client to open: browser or cli (pi is an alias for cli)')
     new.add_argument('--open', action='store_true', help='Open the selected editor after startup; requires --start')
@@ -2568,7 +2574,9 @@ def main(*, startup_notice=''):
             cmd.add_argument('--key-stdin', action='store_true', help='Read a credential from stdin')
             cmd.add_argument('--status', action='store_true', help='Read provider status')
         if command == 'update':
-            cmd.add_argument('--settings-file', required=True, help='JSON object with editable saved settings; use - for stdin')
+            choice = cmd.add_mutually_exclusive_group(required=True)
+            choice.add_argument('--settings-file', help='JSON object with editable saved settings; use - for stdin')
+            choice.add_argument('--hermes-hosted-connectors', **hosted_connectors)
             cmd.add_argument('--preview', action='store_true', help='Inspect requested settings and runtime effects without applying them')
             cmd.add_argument('--revision', help='Apply only if settings still match the revision returned by --preview')
         if command in ('exec', 'pi'):
@@ -2667,7 +2675,8 @@ def main(*, startup_notice=''):
         if args.replace_conflicts and not args.start:
             parser.error('--replace-conflicts requires --start')
         if not args.creation_token and (args.start or args.config or args.use_defaults or args.json
-                                        or args.from_settings or args.hermes_mobile_port is not None):
+                                        or args.from_settings or args.hermes_mobile_port is not None
+                                        or args.hermes_hosted_connectors is not None):
             with cli_lifecycle.creation_draft(args) as draft:
                 if args.start:
                     return cli_lifecycle.start_creation(args, draft)
@@ -2693,9 +2702,9 @@ def main(*, startup_notice=''):
             emit(args, {**system_packages.preview(args.packages), 'revision': settings_plan.revision(state)})
         return
     if args.command == 'update' and args.preview:
-        from .cli_support import emit, read_json
+        from .cli_support import emit
         manager = cli_lifecycle.operations.Service(host_platform.resolve_path(args.state_dir))
-        return emit(args, manager.preview_settings(args.name, read_json(args.settings_file)))
+        return emit(args, manager.preview_settings(args.name, cli_lifecycle.update_input(args)))
     if args.command == 'update-containers' and args.preview:
         from . import container_updates
         from .cli_support import emit
@@ -2906,7 +2915,8 @@ def sandbox_command(args, state, parser):
     elif args.command == 'delete':
         delete(config, state)
     elif args.command == 'update':
-        apply_settings(config, state, json.loads(Path(args.settings_file).read_text()), apply_gate=args.apply_gate, revision=args.revision)
+        from . import cli_lifecycle
+        apply_settings(config, state, cli_lifecycle.update_input(args), apply_gate=args.apply_gate, revision=args.revision)
     elif args.command == 'install-system-packages':
         try:
             from . import settings_plan

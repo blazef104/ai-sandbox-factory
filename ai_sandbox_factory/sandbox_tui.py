@@ -37,7 +37,7 @@ from .editor_ui import EditorFields, EditorScreen, OpenWith
 from .settings_catalog import (
     ADVISORS_LABEL, ADVISORS_PATH, CATEGORIES, CONTROL_LABELS, EDIT_FORMS, Category, network_mode_label,
     PRIMARY_CATEGORIES, primary_categories, categories as agent_categories,
-    HOSTED_PROVIDERS_LABEL, INSTALL_SYSTEM_PACKAGES, LOCAL_MODELS_LABEL,
+    HERMES_HOSTED_LABEL, HERMES_HOSTED_HELP, HOSTED_PROVIDERS_LABEL, INSTALL_SYSTEM_PACKAGES, LOCAL_MODELS_LABEL,
     MODEL_PROVIDERS_PATH, NETWORK_LABEL, NETWORK_MODE_LABEL,
     NO_SYSTEM_PROMPT_ADD_ON, PROVIDER_PLUGINS_LABEL, SYSTEM_PROMPT_LABEL, SYSTEM_PROMPT_LIBRARY_LABEL, WEB_SEARCH_LABEL,
 )
@@ -3611,6 +3611,12 @@ class SettingsForm(Screen):
                 yield WebAccessForm(selected['web_access'], self.defaults_mode,
                                     read_pages=selected['hermes_read_pages'] if self.primary == 'hermes' else None)
 
+            if self.primary == 'hermes':
+                with Vertical(classes='setting'):
+                    yield Checkbox(HERMES_HOSTED_LABEL, id='hermes-hosted-connectors',
+                                   value=selected['hermes_hosted_connectors'])
+                    yield Static(HERMES_HOSTED_HELP, classes='setting-help checkbox-help')
+
     def compose_network_fields(self, value, selected):
         from . import settings_catalog
         with Vertical(classes='setting'):
@@ -4176,6 +4182,7 @@ class SettingsForm(Screen):
         elif self.setting in (None, 'network-settings'):
             if self.primary == 'hermes':
                 selected['hermes_read_pages'] = check('hermes-read-pages')
+                selected['hermes_hosted_connectors'] = check('hermes-hosted-connectors')
             web_search = self.query_one(WebAccessForm)
             if self.setting is None or web_search.has_changes(selected['web_access']):
                 selected['web_access'], key = web_search.collect()

@@ -88,6 +88,12 @@ def curlie_needed(config, changes):
 
 
 def normalize(config, state, changes):
+    if isinstance(changes, dict) and 'hermes_hosted_connectors' in changes:
+        from . import settings_controls
+        changes = settings_controls.prepare(config, state, 'hermes-connectors', changes)['changes']
+    if isinstance(changes, dict) and isinstance(changes.get('options'), dict):
+        if changes['options'].get('hermes_hosted_connectors') and config.get('primary_agent') != 'hermes':
+            raise ValueError('Hosted connectors require a Hermes sandbox.')
     result = normalize_mode(config,state,changes)
     if isinstance(result, dict):
         result = model_providers.network_changes(config, state, result)

@@ -45,6 +45,7 @@ def editor_migration(config):
 # Keep every options key explicit so new settings require an effect assessment.
 OPTION_GROUPS = {
     'hermes_read_pages': WEB_SEARCH_LABEL,
+    'hermes_hosted_connectors': 'Nous-hosted connectors',
     'codex_web_search': WEB_SEARCH_LABEL,
     'claude_web_search': WEB_SEARCH_LABEL,
     'agy_web_search': WEB_SEARCH_LABEL,

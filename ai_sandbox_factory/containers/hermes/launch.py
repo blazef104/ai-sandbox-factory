@@ -132,6 +132,7 @@ def main():
         'model': selected,
         'stt': runtime['speech'],
         'model_catalog': {'enabled': False},
+        'tools': {'connectors': {'enabled': runtime.get('hosted_connectors') is True}},
         'plugins': {'enabled': list(dict.fromkeys([*plugins, 'factory']))},
         'auxiliary': voice_chat(selected, providers, preferences),
     }

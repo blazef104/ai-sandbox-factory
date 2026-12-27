@@ -536,6 +536,8 @@ def review_groups(draft, profile):
     if agent == 'opencode':
         network_group['rows'] = [row for row in network_group['rows'] if row['label'] in ('Network', 'Additional destinations', 'Website categories')]
     if agent == 'hermes':
+        network_group['rows'].append({'label': settings_catalog.HERMES_HOSTED_LABEL,
+                                      'value': display(selected['hermes_hosted_connectors'])})
         network_group['rows'].append({'label': 'Read pages with the search provider', 'value': display(search['enabled'] and selected['hermes_read_pages'])})
     order = {category.label: index for index, category in enumerate(settings_catalog.categories(primary_workspace.agent(draft)).values())}
     return sorted(groups, key=lambda group: -1 if group['label'] == 'Sandbox' else order.get(group['label'], len(order)))

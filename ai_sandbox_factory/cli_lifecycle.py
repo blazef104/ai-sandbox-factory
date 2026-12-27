@@ -458,6 +458,10 @@ def from_arguments(args, *, opened=None):
     draft['engine'] = sandbox.choose_engine(engine or draft['engine'], quiet=True)
     if 'editor' not in value and not args.use_defaults:
         draft['editor']['mode'] = editor_settings.default_for_agent(primary_workspace.agent(draft), draft['engine'])
+    if getattr(args, 'hermes_hosted_connectors', None) is not None:
+        if primary_workspace.agent(draft) != 'hermes':
+            raise ValueError('Hosted connectors require a Hermes sandbox.')
+        draft['options']['hermes_hosted_connectors'] = args.hermes_hosted_connectors
     if getattr(args, 'hermes_mobile_port', None) is not None:
         draft['editor'] = editor_settings.validate({**draft['editor'], 'hermes_mobile': True,
                                                     'hermes_mobile_port': args.hermes_mobile_port})
@@ -602,10 +606,10 @@ def supervise(args):
         value = getattr(args, field, None)
         if value is not None:
             command += [flag, str(value)]
-    for field in ('browser','subagents'):
+    for field in ('browser','subagents','hermes_hosted_connectors'):
         value = getattr(args, field, None)
         if value is not None:
-            command += ['--' + ('' if value else 'no-') + field]
+            command += ['--' + ('' if value else 'no-') + field.replace('_', '-')]
     if args.command == 'install-system-packages':
         command += args.packages
     controller = updating.Update(cooperative=args.command in ('update-containers','profile-fork','profile-apply','service-data-export','service-data-restore'))
@@ -625,6 +629,12 @@ def supervise(args):
             raise SystemExit(130) from None
     if args.json:
         emit(args, {'name': args.name, 'operation': args.command, 'status': 'complete'})
+
+
+def update_input(args):
+    if args.hermes_hosted_connectors is not None:
+        return {'hermes_hosted_connectors': args.hermes_hosted_connectors}
+    return read_json(args.settings_file)
 
 
 def export_settings(args):

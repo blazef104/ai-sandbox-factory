@@ -98,6 +98,19 @@ Save keys in Factory’s Web Search defaults to reuse them in new sandboxes.
 Factory keeps managed keys in the credential companion. A sandbox copy includes
 keys only when you select that option. Reopen Hermes after changing providers.
 
+#### Hosted connectors in Hermes
+
+**Allow Nous-hosted connectors** is off by default. In New sandbox or Settings,
+open **Network and Web Search** to opt in to connections managed by Nous, such
+as Gmail sign-in. Locally configured MCP servers work independently. Turning
+this off blocks hosted connector use in Hermes. Revoke any previous grants
+with the service separately.
+
+Use `--hermes-hosted-connectors` or `--no-hermes-hosted-connectors` with
+`create` or `update`. For example, run
+`ai-sandbox-factory update my-hermes --no-hermes-hosted-connectors`.
+Existing sandboxes need a workspace image that supports this setting.
+
 #### Hermes Mobile on a private tailnet
 
 In **New sandbox** or **Settings**, open **Editor → Hermes Mobile** on a rootless
