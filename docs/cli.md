@@ -115,7 +115,7 @@ Fields accepted in the creation file:
 | Agent and profile | `primary_agent`, `primary_auth`, `profile`, `engine` |
 | Folders | `workspace`, `working_directory`, `extra_folders` |
 | Network and resources | `network`, `allowlist`, `curlie_list`, `memory`, `subagents`, `image_source` |
-| Pi and models | `options`, `model_providers`, `local_model_ports`, `hosted_connections`, `credential_refs`, `pi_config`, `env_file` |
+| Pi and models | `options`, `model_providers`, `local_model_ports`, `local_selection`, `hosted_connections`, `credential_refs`, `pi_config`, `env_file` |
 | Client | `editor` |
 | Connectors and companions | `ssh`, `aws_access`, `connectors`, `connector_review`, `advisors`, `advisor_imports` |
 | Masked credential input | `credential_prompts` |
@@ -124,6 +124,11 @@ Fields accepted in the creation file:
 Notes on these fields:
 
 - `connectors` entries use the `ID[:OPERATION,...]` syntax of `--connector`.
+- With `--start`, Simple setup recipes pair `"local_model_ports": "8000"` with
+  `"local_selection": {"port": 8000, "id": "my-model"}`. Factory checks the
+  exact model through the new sandbox before opening Pi, Hermes or OpenCode.
+  Other models on this server remain accessible. If the selection fails, the
+  sandbox stays available for repair in Models.
 - `hosted_connections` holds only non-secret settings, such as `{"openrouter": {}}`.
 - `credential_refs` maps a provider to a saved key reference from `credentials list`.
 - `advisor_imports` lists enabled advisors whose host sign-ins you want to copy: `codex`, `claude` or `agy`.

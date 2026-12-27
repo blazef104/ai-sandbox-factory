@@ -16,6 +16,7 @@ def creation_steps(page):
     def button(label):
         return page.get_by_role('button', name=label, exact=True)
 
+    button('Expert').press('Enter')
     workspace = page.locator('[data-field="workspace"]')
     mkdir = page.locator('[data-field="mkdir"]')
     ports = page.get_by_label('Local model ports', exact=True)

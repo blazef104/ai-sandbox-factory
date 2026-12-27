@@ -435,6 +435,7 @@ requests or account credentials:
 
 ```sh
 .venv/bin/python tests/check_button_heights.py test_manager_models test_cli_local_models test_operation_locks
+.venv/bin/python tests/browser_manager_simple.py --output /tmp/factory-web-guided-check
 .venv/bin/python tests/browser_manager_models.py --output /tmp/factory-web-models-check
 .venv/bin/python tests/model_selection_runtime.py --image PREPARED_PI_IMAGE
 ```
@@ -448,12 +449,16 @@ target=$(mktemp -d)
 FACTORY_TEST_PRIVATE_INSTALL="$target" .venv/bin/python tests/browser_manager_models.py --output "$target/results"
 ```
 
-The browser check creates a uniquely named sandbox through New, discovers its
-local HTTP fixture before Open, loads the editor workbench, resumes a saved
-model draft, applies two defaults, refreshes
-the catalogue and selects the current chat model for approvals. It forces old
-and new catalogue responses independently, checks the narrow layout and stopped
-sandbox diagnostic, and removes its containers and private data. The runtime
+The Simple browser check covers keyboard navigation, draft edits, restricted
+access, hosted choices, the saved setup shortcut and responsive layouts through
+Review. The models check creates a uniquely named sandbox through Simple setup, filters
+duplicate IDs across two local servers and verifies that only the chosen port
+was granted and the second model selected before Open. Use `--expert` for the
+full form or `--unrestricted` for Expert with unrestricted networking.
+Both flows load the editor workbench, resume a saved model draft, apply two
+defaults, refresh the catalogue and select the current chat model for approvals.
+The test forces old and new catalogue responses independently, checks the narrow
+layout and stopped sandbox diagnostic, and removes its containers and private data. The runtime
 check uses a prepared Pi image with networking disabled. On a Linux host it
 checks the actual engine process's lifecycle descriptor through worker death,
 output after pipe closure, completion and container descriptor exclusion. It also
@@ -2633,7 +2638,9 @@ The manager check uses synthetic missing-tool diagnostics and two records. It
 checks desktop, tablet and narrow layouts, long details, keyboard dismissal,
 refresh, recovery and recurrence in native Safari.
 
-Run the real terminal lifecycle separately:
+Run the real terminal lifecycle separately. Add `--guided` and choose a second
+output folder to exercise Simple with a two-model local catalogue. The default
+exercises Expert.
 
 ```sh
 .venv-browser/bin/python tests/tui_lifecycle.py \

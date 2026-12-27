@@ -80,6 +80,8 @@ class PrimaryAgentsUI(unittest.TestCase):
             await app.workers.wait_for_complete()
             app.action_new()
             await pilot.pause()
+            await pilot.click('#setup-mode')
+            await pilot.pause()
             screen = app.screen
             screen.query_one('#primary-agent', Select).value = 'opencode'
             screen.query_one('#workspace', Input).value = str(self.state)
@@ -119,6 +121,8 @@ class PrimaryAgentsUI(unittest.TestCase):
             await pilot.pause()
             await app.workers.wait_for_complete()
             app.action_new()
+            await pilot.pause()
+            await pilot.click('#setup-mode')
             await pilot.pause()
             screen = app.screen
             screen.query_one('#primary-agent', Select).value = 'hermes'
@@ -224,6 +228,8 @@ class PrimaryAgentsUI(unittest.TestCase):
                     await pilot.pause()
                     await app.workers.wait_for_complete()
                     app.action_new()
+                    await pilot.pause()
+                    await pilot.click('#setup-mode')
                     await pilot.pause()
                     screen = app.screen
                     selector = screen.query_one('#primary-agent', Select)
@@ -627,6 +633,8 @@ class PrimaryAgentsUI(unittest.TestCase):
                 await app.workers.wait_for_complete()
                 app.action_new()
                 await pilot.pause()
+                await pilot.click('#setup-mode')
+                await pilot.pause()
                 first = app.screen
                 first.query_one('#workspace', Input).value = str(self.state)
                 first.query_one('#name', Input).value = 'example'
@@ -659,5 +667,7 @@ class PrimaryAgentsUI(unittest.TestCase):
                 await pilot.pause()
                 self.assertFalse(app.service.calls)
                 app.action_new()
+                await pilot.pause()
+                await pilot.click('#setup-mode')
                 await pilot.pause()
                 self.assertFalse(app.screen.connector_draft)

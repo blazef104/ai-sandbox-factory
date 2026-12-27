@@ -86,6 +86,7 @@ def check(output):
                     page.screenshot(path=str(output / f'{label}-{width}.png'))
 
                 button('New sandbox').click()
+                button('Expert').click()
                 name_field = page.get_by_label('Sandbox name', exact=True)
                 expect(name_field).to_be_enabled()
                 first_receipt = creation_defaults.snapshot()['receipt']

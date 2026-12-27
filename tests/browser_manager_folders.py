@@ -112,6 +112,7 @@ def check(output):
                 try:
                     page.goto(http.pair())
                     page.get_by_role('button', name='New sandbox', exact=True).click()
+                    page.get_by_role('button', name='Expert', exact=True).click()
                     field = page.get_by_label('Workspace folder', exact=True)
                     expect(field).to_have_value('')
                     browse = page.get_by_role('button', name='Browse for Workspace folder', exact=True)

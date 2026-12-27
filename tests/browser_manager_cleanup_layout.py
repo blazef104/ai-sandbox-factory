@@ -101,6 +101,7 @@ def check(output):
                     expect(page).to_have_title('AI Sandbox Factory')
                     expect(page.get_by_role('heading', name='Sandboxes', exact=True)).to_be_visible()
                     page.get_by_role('button', name='New sandbox', exact=True).click()
+                    page.get_by_role('button', name='Expert', exact=True).click()
                     expect(page.get_by_role('heading', name='New sandbox', exact=True)).to_be_visible()
                     page.get_by_label('Sandbox name', exact=True).fill(name)
                     page.get_by_label('Workspace folder', exact=True).fill(str(project))

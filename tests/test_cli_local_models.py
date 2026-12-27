@@ -2,10 +2,11 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 from unittest.mock import patch
 
-from ai_sandbox_factory import hosted_models, model_providers, sandbox
+from ai_sandbox_factory import creation, hosted_models, model_providers, operations, sandbox
 from test_cli_management import CliCase
 
 
@@ -78,10 +79,100 @@ class LocalModelCommands(CliCase):
         self.assertNotIn('--user', command)
         lock = (sandbox.ROOT / 'providers/provider-lock.mjs').as_uri()
         script = command[-1].replace("'/opt/sandbox/provider-lock.mjs'", repr(lock))
+        script = script.replace("'/opt/pi-security/config/opencode.json'", repr(str(self.root / 'opencode.json')))
         inherited = kwargs.pop('env', os.environ)
         return self.node_run(['node', '--input-type=module', '-e', script], **kwargs,
                              env={**inherited, 'PI_CODING_AGENT_DIR': str(self.agent_dir),
                                   'FACTORY_PI_RUNTIME': str(self.runtime)})
+
+    def test_create_uses_generated_provider_and_exact_model_in_all_three_clients(self):
+        manager = operations.Service(self.state)
+        self.addCleanup(manager.close)
+        models = json.loads((self.agent_dir / 'models.json').read_text())
+        provider = models['providers'][self.provider]
+        selected = 'second:model'
+        provider['models'].append({**self.model, 'id': selected})
+        (self.agent_dir / 'models.json').write_text(json.dumps(models))
+        manifest = json.loads(self.manifest.read_text())
+        manifest['entries'][self.provider]['generated'] = provider
+        self.manifest.write_text(json.dumps(manifest))
+        runtime = {'endpoints': {provider['baseUrl']: 'chat_completions'}}
+        (self.root / 'opencode.json').write_text(json.dumps(runtime))
+        draft = {'name': 'demo', 'local_model_ports': '80', '_local_selection': {'port': 80, 'id': selected}}
+        for agent in ('pi', 'hermes', 'opencode'):
+            with self.subTest(agent=agent):
+                settings = self.agent_dir / 'settings.json'
+                settings.unlink(missing_ok=True)
+                config = {**manager.config('demo'), 'primary_agent': agent, 'local_model_ports': '80'}
+                (self.saved / 'config.json').write_text(json.dumps(config))
+                controller = creation.Creation()
+                with patch.object(controller, '_run_reserved'):
+                    self.assertIsNone(manager.create(draft, None, lambda _: None, cancellation=controller))
+                prefs = json.loads(settings.read_text())
+                self.assertEqual((prefs['defaultProvider'], prefs['defaultModel']), (self.provider, selected))
+                if agent == 'pi':
+                    continue
+                launcher = runpy.run_path(str(sandbox.ROOT / 'containers' / agent / 'launch.py'))
+                if agent == 'hermes':
+                    model = launcher['model'](runtime, prefs, models['providers'])
+                    self.assertEqual((model['default'], model['base_url']), (selected, provider['baseUrl']))
+                else:
+                    launch = launcher['configuration'](runtime, prefs, models['providers'])
+                    self.assertEqual(launch['model'], f'factory-{self.provider}/{selected}')
+
+    def test_created_sandbox_survives_missing_model_and_changed_route_without_fallback(self):
+        manager = operations.Service(self.state)
+        self.addCleanup(manager.close)
+        config = {**manager.config('demo'), 'local_model_ports': '80'}
+        (self.saved / 'config.json').write_text(json.dumps(config))
+        models = json.loads((self.agent_dir / 'models.json').read_text())
+        provider = models['providers'][self.provider]
+        provider['baseUrl'] = 'http://127.0.0.1:19431/r/local-8000/v1'
+        (self.agent_dir / 'models.json').write_text(json.dumps(models))
+        manifest = json.loads(self.manifest.read_text())
+        manifest['entries'][self.provider]['generated'] = provider
+        self.manifest.write_text(json.dumps(manifest))
+        for identifier, cause in [('gone', 'unique match'), (self.model['id'], 'route changed')]:
+            controller = creation.Creation()
+            draft = {'name': 'demo', '_local_selection': {'port': 80, 'id': identifier}}
+            with patch.object(controller, '_run_reserved'):
+                warning = manager.create(draft, None, lambda _: None, cancellation=controller)
+            self.assertIn(cause, warning)
+            self.assertIn('Open Models', warning)
+            self.assertTrue((self.saved / 'config.json').is_file())
+            self.assertFalse((self.agent_dir / 'settings.json').exists())
+
+    def test_opencode_selects_builtin_hosted_model_even_with_a_local_model_listed_first(self):
+        self.runtime = self.fixture_runtime('hosted')
+        identifier = 'org/hosted-model'
+        builtin = {**self.model, 'id': identifier, 'name': 'Hosted model', 'api': 'openai-completions',
+                   'headers': {'Authorization': 'fixture-private-header'}}
+        (self.runtime / 'dist/core/model-runtime.js').write_text(
+            "export const ModelRuntime = {create() { return {getModel() {return " + json.dumps(builtin) + ";}}; }};")
+        endpoint = 'http://127.0.0.1:19431/r/openrouter/api/v1'
+        models = json.loads((self.agent_dir / 'models.json').read_text())
+        models['providers']['openrouter'] = {'baseUrl': endpoint, 'apiKey': 'factory-inference'}
+        (self.agent_dir / 'models.json').write_text(json.dumps(models))
+        config = json.loads((self.saved / 'config.json').read_text())
+        config.update(primary_agent='opencode', hosted_connections={'openrouter': {}})
+        (self.saved / 'config.json').write_text(json.dumps(config))
+        args = ['models', 'select', 'demo', '--provider', 'openrouter', '--model', identifier]
+        self.assertIn('OpenCode cannot use', self.fails(*args))
+        self.assertFalse((self.agent_dir / 'settings.json').exists())
+        runtime = {'endpoints': {models['providers'][self.provider]['baseUrl']: 'chat_completions',
+                                 endpoint: 'chat_completions'}}
+        (self.root / 'opencode.json').write_text(json.dumps(runtime))
+        self.json_ok(*args)
+        self.json_ok(*args)
+        settings = json.loads((self.agent_dir / 'settings.json').read_text())
+        providers = json.loads((self.agent_dir / 'models.json').read_text())['providers']
+        self.assertEqual(len(providers['openrouter']['models']), 1)
+        self.assertNotIn('fixture-private-header', str(providers))
+        launcher = runpy.run_path(str(sandbox.ROOT / 'containers/opencode/launch.py'))
+        launch = launcher['configuration'](runtime, settings, providers)
+        self.assertEqual(launch['model'], 'factory-openrouter/' + identifier)
+        self.assertEqual(launch['providers']['factory-openrouter']['models'][identifier]['limit'],
+                         {'context': 32768, 'output': 2048})
 
     def test_list_reports_runtime_metadata_and_selects_the_owned_id(self):
         result, _ = self.json_ok('models', 'list', 'demo', '--local')

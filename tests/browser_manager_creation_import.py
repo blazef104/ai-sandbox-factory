@@ -66,6 +66,7 @@ def check(output):
             page.goto(url)
             button = lambda label: page.get_by_role('button', name=label, exact=True)
             button('New sandbox').click()
+            # This check intentionally starts the ZIP import before mode metadata arrives.
             archive_summary = page.locator('summary').filter(has_text=re.compile(r'^Import settings from a ZIP$'))
             archive_summary.focus()
             archive_summary.press('Enter')
@@ -157,6 +158,7 @@ def check(output):
             page.set_viewport_size({'width':1440, 'height':900})
             page.get_by_role('navigation', name='Main navigation').get_by_role('button', name='Sandboxes', exact=True).click()
             button('New sandbox').click()
+            button('Expert').click()
             page.get_by_label('Sandbox name',exact=True).fill('unfinished-recipient')
             page.locator('summary').filter(has_text=re.compile(r'^Import settings from a ZIP$')).click()
             page.get_by_label('Settings ZIP on this computer').fill(str(held))

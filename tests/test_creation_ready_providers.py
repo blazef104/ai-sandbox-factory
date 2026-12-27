@@ -83,6 +83,10 @@ class CreationReadyProvidersTests(unittest.TestCase):
         self.draft['open_editor'] = True
         self.assertEqual([r['id'] for r in self.exercise()], ['managed', 'adapter', 'saved'])
 
+    def test_explicit_model_requires_local_discovery_even_when_opening_the_editor(self):
+        self.draft.update(open_editor=True, _local_selection={'port': 8080, 'id': 'example'})
+        self.assertEqual([r['id'] for r in self.exercise()], ['managed', 'adapter', 'saved', 'local'])
+
     def test_failure_retains_provider_stage_exit_code_and_redacts_entered_key(self):
         with self.assertRaisesRegex(ValueError, 'Could not refresh provider adapter.*status 7.*HTTP 503') as failure:
             self.exercise(failing=True)

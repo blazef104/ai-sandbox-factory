@@ -20,7 +20,7 @@ GATED = ('update-containers', 'update', 'recreate', 'install-system-packages', '
          'service-data-export', 'service-data-restore')
 REQUEST_FIELDS = {'profile', 'workspace', 'primary_agent', 'primary_auth', 'network', 'memory', 'gpus',
                   'options', 'editor', 'working_directory', 'extra_folders', 'model_providers',
-                  'local_model_ports', 'repositories', 'ssh', 'aws_access', 'advisors', 'library_skills',
+                  'local_model_ports', 'local_selection', 'repositories', 'ssh', 'aws_access', 'advisors', 'library_skills',
                   'skill_repo', 'skill_path', 'system_prompt', 'connectors', 'allowlist',
                   'subagents', 'env_file', 'pi_config', 'hosted_connections', 'credential_refs', 'engine',
                   'advisor_imports', 'image_source', 'credential_prompts', 'connector_review', 'curlie_list'}
@@ -252,6 +252,14 @@ def complete_draft(value, args, *, staged_inputs=None, defaults=None, workspace_
     draft.setdefault('primary_auth', primary_workspace.DEFAULT_AUTH)
     if 'model_providers' not in value and draft.get('local_model_ports'):
         draft['model_providers'] = {**draft.get('model_providers', {}), 'local': {}}
+    if 'local_selection' in draft:
+        from . import local_chat
+        if not getattr(args, 'start', False):
+            raise ValueError('Selecting a model requires --start. Remove local_selection to save configuration only.')
+        if (not primary_workspace.uses_inference(primary_workspace.agent(draft))
+                or 'local' not in draft['model_providers']):
+            raise ValueError('Select a local model for Pi, Hermes or OpenCode with the local provider enabled.')
+        draft['_local_selection'] = local_chat.selection(draft.pop('local_selection'), draft.get('local_model_ports'))
     primary_workspace.agent(draft)
     if draft['primary_auth'] not in ('copy', 'login'):
         raise ValueError('primary_auth must be copy or login.')
@@ -548,7 +556,9 @@ def start_creation(args, draft, secret_values=None):
     controller.progress = foreground.progress
     try:
         with foreground.signals():
-            manager.create(draft, keys, foreground.log, cancellation=controller)
+            result = manager.create(draft, keys, foreground.log, cancellation=controller)
+            if isinstance(result, str) and result:
+                raise ValueError(result)
     except creation.Cancelled as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(130) from None

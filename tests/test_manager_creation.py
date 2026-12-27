@@ -55,6 +55,100 @@ class Creation(unittest.TestCase):
                     for section, changes in fields.items()]
         return self.app.creation_draft({'id': secrets.token_hex(16), 'revision': 0, 'values': values, 'sections': sections})
 
+    def guided_values(self, **edits):
+        clean = self.app.creation_metadata()['simple']['values']
+        return {**clean, 'name': 'draft-example', 'workspace': str(self.workspace / 'created'),
+                'local_model_ports': '8112', 'local_chat_model': 'example-chat', 'local_chat_port': '8112', **edits}
+
+    def test_guided_review_uses_effective_model_and_clean_baseline(self):
+        operations.save_defaults({'network': 'unrestricted', 'local_model_ports': '8991', 'memory': '13g'})
+        self.search_defaults()
+        for agent in ('pi', 'opencode', 'hermes', 'codex', 'claude', 'agy'):
+            with self.subTest(agent=agent):
+                values = self.guided_values(primary_agent=agent)
+                _, result, _ = self.reviewed(values)
+                plan = self.app.store.get('reviews', result['id'])['plan']['draft']
+                self.assertEqual(len(result['simple']), 5, result['simple'])
+                self.assertEqual(plan['network'], 'allowlist')
+                self.assertFalse(plan['options']['web_access']['enabled'])
+                self.assertNotIn('search.fixture.test', json.dumps(plan))
+                self.assertNotIn('synthetic-search-credential', json.dumps(result))
+                self.assertNotIn('8991', plan['allowlist'])
+                self.assertIn('New folder', result['simple'][1]['value'])
+                self.assertFalse(Path(plan['workspace']).exists())
+                if agent in ('pi', 'opencode', 'hermes'):
+                    self.assertEqual(plan['_local_selection'], {'id':'example-chat', 'port':8112})
+                    self.assertEqual(plan['allowlist'], 'local-model.internal:8112')
+                    self.assertIn('example-chat', result['simple'][2]['value'])
+                else:
+                    self.assertNotIn('_local_selection', plan)
+                    self.assertFalse(plan.get('local_model_ports'))
+                    self.assertEqual(result['simple'][2]['label'], 'Sign-in')
+
+    def test_guided_website_inspection_is_paged_and_never_refreshes_or_pins(self):
+        cache = self.workspace / 'empty-cache'
+        with patch.dict(os.environ, XDG_CACHE_HOME=str(cache)), \
+                patch('ai_sandbox_factory.network_groups.fetch', side_effect=AssertionError), \
+                patch('ai_sandbox_factory.curlie_catalog.refresh', side_effect=AssertionError):
+            for group in ('curlie-science', 'ut1-press', 'dev-github'):
+                first = self.app.creation_sites({'group':group, 'query':'', 'page':1})
+                self.assertEqual(len(first['domains']), 8)
+                second = self.app.creation_sites({'group':group, 'query':'', 'page':2})
+                self.assertTrue(set(first['domains']).isdisjoint(second['domains']))
+                domain = first['domains'][0]
+                match = self.app.creation_sites({'group':group, 'query':domain.upper(), 'page':1})
+                self.assertIn(domain, match['domains'])
+            self.assertFalse(cache.exists())
+            with self.assertRaisesRegex(ValueError, 'category'):
+                self.app.creation_sites({'group':'../private', 'query':'', 'page':1})
+
+    def test_guided_existing_project_and_collision_require_explicit_choice(self):
+        for name in ('example', 'example-2'):
+            (self.app.store.root / name).mkdir(exist_ok=True)
+        target = str(self.workspace)
+        result = self.app.creation_workspace({'workspace':target, 'name':'example'})
+        self.assertEqual(result, {'exists':True, 'path':target, 'suggestion':'example-3'})
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            self.reviewed(self.guided_values(workspace=target))
+        _, result, _ = self.reviewed(self.guided_values(workspace=target, mkdir=False))
+        self.assertIn('Edits change the originals', result['simple'][1]['value'])
+
+    def test_guided_stale_model_or_hidden_service_cannot_reach_review(self):
+        with self.assertRaisesRegex(ValueError, 'server'):
+            self.reviewed(self.guided_values(local_model_ports='8666'))
+        with self.assertRaisesRegex(ValueError, 'model source|source changed'):
+            self.reviewed(self.guided_values(simple_source='plugin'))
+        with self.assertRaisesRegex(ValueError, 'local server'):
+            self.reviewed(self.guided_values(local_model_ports='', local_chat_port='', local_chat_model=''))
+        fields = {'destinations':{'website_groups':[]}, 'web-search':{'enabled':True}}
+        request = self.choice_draft(self.guided_values(), fields)
+        with self.assertRaisesRegex(ValueError,'Web search needs'):
+            self.app.creation_review({'draft':request['id'], 'revision':request['revision']}, 'session')
+        fields['web-search']['enabled'] = False
+        request = self.choice_draft(self.guided_values(), fields)
+        review = self.app.creation_review({'draft':request['id'], 'revision':request['revision']}, 'session')
+        self.assertIn('Model connections only', review['simple'][3]['value'])
+
+    def test_only_safe_fields_are_suggested_from_a_saved_setup(self):
+        from ai_sandbox_factory import simple_setup
+        config = dict(simple_setup.defaults(), name='reusable', local_model_ports='8123',
+                      workspace='/fixture/project', extra_folders=[{'source':'/fixture/data'}],
+                      allowlist='fixture.test:443', system_prompt='Private instructions')
+        for name, changes in [('reusable', {}), ('too-wide', {'network':'unrestricted'}),
+                              ('no-checks', {'options':dict(config['options'], approval='off')})]:
+            state = self.workspace / name
+            state.mkdir()
+            write_json(state/'config.json', {**config, 'name':name, **changes})
+        self.assertEqual(simple_setup.saved(self.workspace),
+                         [{'name':'reusable','agent':'pi','approval':'automatic','preset':'news','ports':'8123'}])
+
+    def test_guided_followup_for_an_unconfirmed_selection_never_opens_the_client(self):
+        from ai_sandbox_factory import manager_creation_followups as followups
+        for changes in ({}, {'_local_selection': {'id':'example-chat', 'port':8112}, '_choose_model': True}):
+            actions = followups.available({'_guided':True, 'open_editor':True, **changes},
+                                          {'primary_agent':'pi'}, self.workspace)
+            self.assertEqual(set(actions), {'models'})
+
     def test_review_keeps_registered_alias_and_pins_its_content(self):
         self.enterContext(patch.dict(os.environ, SANDBOX_REGISTRY_DIR=str(self.root / 'private-library')))
         package = Path(__file__).resolve().parents[1] / 'examples' / 'profile'

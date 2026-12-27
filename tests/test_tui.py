@@ -1383,6 +1383,8 @@ class TUITests(unittest.TestCase):
         workspace=self.root/'my-files';workspace.mkdir()
         async with app.run_test(size=(100,42)) as pilot:
             await self.ready(app,pilot);await pilot.click('#new');await pilot.pause()
+            await pilot.click('#setup-mode')
+            await pilot.pause()
             self.assertIsInstance(app.screen,NewSandbox)
             app.screen.query_one('#workspace',Input).value=str(workspace);await pilot.pause()
             app.screen.query_one('#name',Input).value='my-agent'
@@ -1425,6 +1427,8 @@ class TUITests(unittest.TestCase):
         async with app.run_test(size=(80, 24)) as pilot:
             await self.ready(app, pilot)
             await pilot.click('#new')
+            await pilot.pause()
+            await pilot.click('#setup-mode')
             await pilot.pause()
             new = app.screen
             new.query_one('#workspace', Input).value = str(workspace)

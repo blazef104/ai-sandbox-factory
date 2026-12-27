@@ -466,6 +466,26 @@ class Application:
         from . import manager_creation
         return manager_creation.metadata(self)
 
+    def creation_models(self, body):
+        from . import local_chat
+        return local_chat.discover(body)
+
+    def creation_sites(self, body):
+        from . import simple_setup
+        return simple_setup.sites(body)
+
+    def creation_workspace(self, body):
+        from . import creation_workspace, simple_setup
+        if not isinstance(body, dict) or set(body) not in ({'workspace'}, {'workspace', 'name'}):
+            raise ValueError('Choose one workspace folder to check before creation.')
+        path, pending = creation_workspace.requested(body['workspace'], mkdir=True)
+        result = {'path': path, 'exists': pending is None}
+        name = body.get('name')
+        suggestion = simple_setup.free_name(self.store.root, name)
+        if suggestion and suggestion != name:
+            result['suggestion'] = suggestion
+        return result
+
     def creation_followup(self, body):
         from . import manager_creation_followups
         return manager_creation_followups.target(self, body)

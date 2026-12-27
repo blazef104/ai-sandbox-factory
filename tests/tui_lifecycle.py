@@ -20,10 +20,27 @@ from ai_sandbox_factory.sandbox_tui import Cockpit, Confirm, ConfirmWithoutModel
 from ai_sandbox_factory.tui_widgets import Checkbox
 from browser_manager_creation import fixture_environment
 from tui_geometry import check_dropdown_layout, check_input_layout, check_table_layout, settle_capture
-from textual.widgets import Button, DataTable, Input, OptionList
+from textual.widgets import Button, DataTable, Input, OptionList, Select
 
 
-async def check(output):
+async def chat_catalogue(reader, writer):
+    """Local chat metadata only. Selecting a model must not trigger inference."""
+    request = await reader.readline()
+    await reader.readuntil(b'\r\n\r\n')
+    if request.startswith(b'GET /v1/models '):
+        body = json.dumps({'data': [{'id': 'general/chat', 'name': 'General Chat', 'context_length': 32768},
+                                    {'id': 'qwen/coder', 'name': 'Qwen Coder', 'context_length': 32768}]}).encode()
+    elif request.startswith(b'GET /props '):
+        body = b'{"modalities": {"vision": false}}'
+    else:
+        body = b'{}'
+    writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n'
+                 + f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
+    await writer.drain()
+    writer.close()
+
+
+async def check(output, port=None):
     output.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='factory-tui-lifecycle-'))
     states, workspace = root / 'state', root / 'project'
@@ -131,12 +148,36 @@ async def check(output):
                 await pilot.pause()
                 await click('#new')
                 assert isinstance(app.screen, NewSandbox)
+                if port is None:
+                    await click('#setup-mode')
                 app.screen.query_one('#workspace', Input).value = str(workspace)
                 await pilot.pause()
                 app.screen.query_one('#name', Input).value = name
                 await capture('new-80x24')
                 await click('#continue')
+                if port:
+                    assert isinstance(app.screen, Confirm)
+                    assert str(app.screen.query_one('#yes', Button).label) == 'Use existing folder'
+                    await capture('existing-folder-80x24')
+                    await click('#yes')
+                    await wait_for(lambda: isinstance(app.screen, SettingsForm), 'Existing folder was not accepted')
                 assert isinstance(app.screen, SettingsForm)
+                if port:
+                    app.screen.query_one('#guided-ports', Input).value = str(port)
+                    await click('#guided-find')
+                    await wait_for(lambda: len(app.screen.guidance.models) == 2, 'Local models not discovered')
+                    picker = app.screen.query_one('#guided-model-result', Select)
+                    picker.focus()
+                    await pilot.press('enter', 'end', 'enter')
+                    await capture('model-80x24')
+                    await click('#apply')
+                    await capture('access-80x24')
+                    await click('#apply')
+                    assert app.screen.guidance.step == 'review'
+                    await click('#edit-model')
+                    assert picker.value == 1
+                    await click('#apply')
+                    assert app.screen.guidance.step == 'review'
                 app.screen.query_one('#open-editor', Checkbox).value = False
                 await capture('review-80x24')
                 previous = len(app.jobs)
@@ -148,6 +189,11 @@ async def check(output):
                 await finish_job(previous)
                 state = states / name
                 config = json.loads((state / 'config.json').read_text())
+                if port:
+                    assert config['local_model_ports'] == str(port)
+                    selected = await asyncio.to_thread(app.service.current_model, name)
+                    assert selected['model'] == 'qwen/coder', selected
+                    passed('Guided setup discovered two local models and selected the reviewed model in Pi')
                 original = sandbox.inspect(config, sandbox.names(config)[0])['Id']
                 assert inside('cat', '/workspace/keep.txt') == marker.read_text()
                 inside('sh', '-c', "printf 'Retained terminal home' > /home/node/tui-home.txt")
@@ -208,7 +254,17 @@ async def check(output):
         raise
 
 
-if __name__ == '__main__':
+async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    asyncio.run(check(parser.parse_args().output.resolve()))
+    parser.add_argument('--guided', action='store_true', help='Exercise Simple with a local chat catalogue')
+    args = parser.parse_args()
+    if args.guided:
+        async with await asyncio.start_server(chat_catalogue, '127.0.0.1', 0) as server:
+            await check(args.output.resolve(), server.sockets[0].getsockname()[1])
+    else:
+        await check(args.output.resolve())
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

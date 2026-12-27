@@ -1,0 +1,346 @@
+"""Rendered New sandbox flows. The real engine path is tests/tui_lifecycle.py --guided."""
+from contextlib import asynccontextmanager
+import asyncio
+import copy
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+from textual.widgets import Button, Input, OptionList, Select
+
+from ai_sandbox_factory import registry, simple_setup
+from ai_sandbox_factory.models_ui import ModelDialog, ProviderDialog
+from ai_sandbox_factory.sandbox_tui import Cockpit, Confirm, DEFAULT_SETTINGS, NewSandbox, SettingsForm
+from ai_sandbox_factory.tui_widgets import Checkbox
+from test_sandbox_jobs import wait_for
+from test_tui import FakeService
+from tui_geometry import check_checkbox_alignment, check_dropdown_layout, check_input_layout, settle_scroll
+
+
+class GuidedUI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = asyncio.Runner()
+        cls.addClassCleanup(cls.runner.close)
+
+    def _callTestMethod(self, method):
+        self.runner.run(method())
+
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='factory-simple-')))
+        self.state = self.home / 'state'
+        self.name = 'simple-' + uuid4().hex[:8]
+        self.enterContext(patch.dict(os.environ, SANDBOX_REGISTRY_DIR=str(self.home/'registry')))
+        self.service = FakeService([])
+        defaults = copy.deepcopy(DEFAULT_SETTINGS)
+        defaults.update(local_model_ports='1234', network='unrestricted', subagents=True)
+        self.enterContext(patch('ai_sandbox_factory.sandbox_tui.load_defaults', return_value=defaults))
+        self.enterContext(patch('ai_sandbox_factory.host_platform.setup_issues', return_value=[]))
+        self.enterContext(patch('ai_sandbox_factory.updates.available_update', return_value=None))
+        self.enterContext(patch.object(simple_setup, 'workspace_root', return_value=str(self.home/'Sandboxes')))
+        self.discover = self.enterContext(patch('ai_sandbox_factory.local_chat.discover', return_value={
+            'models': [{'id': f'chat/{i}', 'name': f'Chat {i}', 'port': 8008} for i in range(6)],
+            'errors': [{'message': 'Port 9000 refused the connection.', 'needs_key': False}]}))
+
+    @asynccontextmanager
+    async def open_new(self, size=(80, 24)):
+        self.app = Cockpit(self.state, self.service)
+        async with self.app.run_test(size=size) as self.pilot:
+            await self.app.workers.wait_for_complete()
+            await self.click('#new')
+            self.assertIsInstance(self.app.screen, NewSandbox)
+            self.assertFalse(self.widget('#profile-setting').display)
+            self.widget('#name', Input).value = self.name
+            await self.pilot.pause()
+            self.assertEqual(self.widget('#workspace', Input).value, str(self.home/'Sandboxes'/self.name))
+            yield
+
+    def widget(self, selector, cls=None):
+        return self.app.screen.query_one(selector, cls) if cls else self.app.screen.query_one(selector)
+
+    async def click(self, selector):
+        await self.pilot.pause()
+        self.assertTrue(await self.pilot.click(selector), selector)
+        await self.pilot.pause()
+
+    async def check_step(self, expected):
+        page = self.app.screen
+        self.assertIsInstance(page, SettingsForm)
+        await settle_scroll(self.pilot, page.guidance, page.query_one('.form'))
+        self.assertEqual(page.guidance.step, expected, str(page.query_one('#form-error').render()))
+        check_dropdown_layout(page)
+        check_input_layout(page)
+        check_checkbox_alignment(page)
+        for key in ('back', 'switch-mode', 'apply'):
+            button = page.query_one('#' + key, Button)
+            self.assertEqual(button.region.height, 1)
+            self.assertIs(page.get_widget_at(button.region.x, button.region.y)[0], button)
+
+    async def select_local(self):
+        await self.check_step('model')
+        self.widget('#guided-ports', Input).value = '8008,9000'
+        await self.click('#guided-find')
+        await wait_for(self.pilot, lambda: self.app.screen.guidance.models)
+        self.discover.assert_called_with({'ports': '8008,9000'})
+        self.widget('#guided-model-result', Select).value = 1
+        await self.pilot.pause()
+        self.widget('#guided-filter', Input).value = 'chat/3'
+        await self.pilot.pause()
+        self.assertEqual(self.app.screen.guidance.selected['id'], 'chat/1')
+
+    async def test_name_and_folder_collisions_preserve_draft_and_require_a_choice(self):
+        (self.state / self.name).mkdir(parents=True)
+        candidate = self.name + '-2'
+        folder = self.home / 'Sandboxes' / candidate
+        folder.mkdir(parents=True)
+        async with self.open_new():
+            await self.click('#continue')
+            self.assertIn(candidate, str(self.widget('#new-error').render()))
+            self.assertEqual(self.widget('#name', Input).value, self.name)
+            self.widget('#name', Input).value = candidate
+            await self.click('#continue')
+            self.assertIsInstance(self.app.screen, Confirm)
+            self.assertEqual(self.app.screen.focused.id, 'cancel')
+            self.assertEqual(str(self.widget('#yes', Button).label), 'Use existing folder')
+            self.assertIn('original files', self.app.screen.message)
+            await self.click('#cancel')
+            self.assertEqual(self.widget('#workspace', Input).value, str(folder))
+            self.assertTrue(self.widget('#mkdir', Checkbox).value)
+            await self.click('#continue')
+            await self.click('#yes')
+            await self.check_step('model')
+            self.assertFalse(self.app.screen.draft['mkdir'])
+            await self.click('#back')
+            self.assertFalse(self.widget('#mkdir', Checkbox).value)
+            await self.click('#continue')
+            await self.check_step('model')
+            self.assertFalse(self.service.calls)
+
+    async def test_real_new_filtered_selection_access_review_edit_and_submission(self):
+        async with self.open_new():
+            await self.click('#continue')
+            self.discover.assert_not_called()
+            self.assertFalse(self.widget('#guided-ports', Input).value)
+            await self.click('#apply')
+            self.assertIn('Find models', str(self.widget('#form-error').render()))
+            await self.select_local()
+            await self.click('#apply')
+            await self.check_step('access')
+            self.assertEqual(self.widget('#guided-access', Select).value, 'news')
+            self.assertFalse(self.widget('#guided-search', Checkbox).value)
+            await self.click('#guided-sites')
+            self.widget('#site-group', Select).value = 'curlie-reference'
+            await self.pilot.pause()
+            await self.app.workers.wait_for_complete()
+            self.assertTrue(str(self.widget('#site-list').render()).strip())
+            check_input_layout(self.app.screen)
+            check_dropdown_layout(self.app.screen)
+            await self.click('#site-next')
+            await self.app.workers.wait_for_complete()
+            self.assertIn('Page 2', str(self.widget('#site-count').render()))
+            self.widget('#site-query', Input).value = 'unlikely.invalid'
+            await self.click('#site-search')
+            await self.app.workers.wait_for_complete()
+            self.assertIn('No matching', str(self.widget('#site-count').render()))
+            await self.pilot.press('escape')
+            await self.click('#guided-unrestricted')
+            self.assertIsInstance(self.app.screen, Confirm)
+            await self.pilot.press('escape')
+            self.assertEqual(self.widget('#guided-access', Select).value, 'news')
+            await self.click('#guided-unrestricted')
+            await self.click('#yes')
+            self.assertEqual(self.widget('#guided-access', Select).value, 'unrestricted')
+            self.widget('#guided-access', Select).value = 'developer'
+            await self.pilot.pause()
+            self.assertEqual(self.widget('#guided-access', Select).query_one(OptionList).option_count,
+                             len(simple_setup.presets()))
+            self.widget('#guided-search', Checkbox).value = True
+            await self.click('#apply')
+            await self.check_step('review')
+            summary = str(self.widget('#guided-summary').render())
+            self.assertIn('Search via Exa', summary)
+            self.assertIn('Developer sites', summary)
+            self.assertIn('chat/1', summary)
+            self.assertNotIn('Advisors', summary)
+            self.assertFalse(self.service.calls)
+            await self.click('#edit-workspace')
+            self.widget('#name', Input).value = self.name + '-new'
+            await self.click('#continue')
+            await self.check_step('review')
+            self.assertIn(self.name + '-new', str(self.widget('#guided-summary').render()))
+            await self.click('#edit-access')
+            self.widget('#guided-access', Select).value = 'model'
+            await self.pilot.pause()
+            self.assertFalse(self.widget('#guided-search', Checkbox).value)
+            self.assertTrue(self.widget('#guided-search', Checkbox).disabled)
+            await self.click('#apply')
+            await self.check_step('review')
+            self.widget('#open-editor', Checkbox).value = False
+            await self.click('#apply')
+            await wait_for(self.pilot, lambda: self.service.calls)
+            request, draft = self.service.calls[0]
+            self.assertEqual(request, 'create')
+            self.assertTrue(draft['_guided'])
+            self.assertEqual(draft['local_model_ports'], '8008')
+            self.assertEqual(draft['_local_selection'], {'id': 'chat/1', 'port': 8008})
+            self.assertEqual(draft['allowlist'], 'local-model.internal:8008')
+            self.assertEqual(draft['options']['website_groups'], [])
+            self.assertFalse(draft['options']['web_access']['enabled'])
+            self.assertFalse(draft['subagents'])
+            self.assertFalse(draft.get('_hosted_changes'))
+            self.assertTrue(Path(draft['workspace']).is_dir())
+
+    async def test_saved_setup_preserves_draft_across_modes_and_agent_switches(self):
+        prior = self.state / 'previous'
+        prior.mkdir(parents=True)
+        (prior/'config.json').write_text(json.dumps({
+            'name': prior.name, 'primary_agent': 'hermes', 'local_model_ports': '8008',
+            'workspace': '/never/copied', 'allowlist': 'other.invalid:443',
+            'options': {'website_groups': simple_setup.presets()[2]['groups']}}))
+        async with self.open_new((120, 40)):
+            await self.click('#saved-setup')
+            await self.click('#saved-use')
+            self.assertEqual(self.widget('#primary-agent', Select).value, 'hermes')
+            await self.click('#continue')
+            self.assertEqual(self.widget('#guided-ports', Input).value, '8008')
+            self.discover.assert_not_called()
+            await self.select_local()
+            await self.click('#apply')
+            await self.check_step('review')
+            self.assertIn('Developer sites', str(self.widget('#guided-summary').render()))
+            await self.click('#back')
+            await self.check_step('model')
+            await self.click('#back')
+            self.widget('#primary-agent', Select).value = 'opencode'
+            await self.click('#continue')
+            self.assertFalse(self.widget('#guided-ports', Input).value)
+            await self.click('#back')
+            self.widget('#primary-agent', Select).value = 'hermes'
+            await self.click('#continue')
+            self.assertEqual(self.widget('#guided-ports', Input).value, '8008,9000')
+            self.assertEqual(self.app.screen.guidance.selected['id'], 'chat/1')
+            await self.click('#apply')
+            await self.check_step('access')
+            await self.click('#apply')
+            await self.check_step('review')
+            self.assertNotIn('other.invalid', str(self.widget('#guided-summary').render()))
+            await self.click('#switch-mode')
+            self.assertTrue(self.widget('#hosted-section').display)
+            self.assertEqual(self.widget('#model-ports', Input).value, '8008')
+            self.widget('#category-dev-python', Checkbox).value = False
+            await self.click('#switch-mode')
+            await self.check_step('review')
+            self.assertNotIn('Developer sites', str(self.widget('#guided-summary').render()))
+            self.assertNotIn('dev-python', self.app.screen.guidance.reviewed[0]['options']['website_groups'])
+            self.assertFalse(self.service.calls)
+
+    async def test_opencode_hosted_switch_preserves_inactive_port_and_excludes_secrets(self):
+        async with self.open_new((220, 50)):
+            self.widget('#primary-agent', Select).value = 'opencode'
+            await self.click('#continue')
+            self.widget('#guided-ports', Input).value = '8008'
+            await self.click('#back')
+            await self.click('#continue')
+            self.assertEqual(self.widget('#guided-ports', Input).value, '8008')
+            self.widget('#guided-source', Select).value = 'hosted'
+            await self.click('#guided-connect')
+            self.assertIsInstance(self.app.screen, ProviderDialog)
+            self.assertNotIn('amazon-bedrock', self.app.screen.providers)
+            self.widget('#hosted-provider', Select).value = 'openrouter'
+            self.widget('#hosted-key', Input).value = 'synthetic-only'
+            await self.click('#hosted-save')
+            await self.click('#apply')
+            await self.check_step('access')
+            self.assertFalse(self.app.screen.query('#guided-search'))
+            await self.click('#apply')
+            await self.check_step('review')
+            summary = str(self.widget('#guided-summary').render())
+            self.assertIn('OpenRouter', summary)
+            self.assertNotIn('synthetic-only', summary)
+            self.assertNotIn('8008', summary)
+            draft = self.app.screen.guidance.reviewed[0]
+            self.assertFalse(draft['local_model_ports'])
+            self.assertEqual(list(draft['_hosted_changes']), ['openrouter'])
+
+    async def test_installed_plugin_settings_survive_review_and_expert(self):
+        plugin = Path(__file__).resolve().parents[1] / 'examples' / 'provider'
+        registry.add('provider', 'company', str(plugin))
+        async with self.open_new():
+            self.widget('#primary-agent', Select).value = 'hermes'
+            await self.click('#continue')
+            self.widget('#guided-source', Select).value = 'plugin'
+            await self.click('#source-company')
+            self.widget('#source-company-model', Input).value = 'sample-chat'
+            await self.click('#apply')
+            await self.check_step('access')
+            await self.click('#apply')
+            await self.check_step('review')
+            self.assertIn('Plugin · company', str(self.widget('#guided-summary').render()))
+            await self.click('#switch-mode')
+            self.assertEqual(self.widget('#source-company-model', Input).value, 'sample-chat')
+            await self.click('#switch-mode')
+            await self.check_step('review')
+            draft = self.app.screen.guidance.reviewed[0]
+            self.assertEqual(draft['model_providers'], {'company': {'model': 'sample-chat'}})
+            self.assertFalse(draft['local_model_ports'])
+
+    async def test_protected_local_server_routes_to_post_start_model_selection(self):
+        self.discover.return_value = {'models': [], 'errors': [
+            {'port': 8008, 'needs_key': True, 'message': 'Authentication required'}]}
+        self.service.local_models = Mock(return_value={'models': [
+            {'id': 'chat', 'name': 'Chat', 'input': ['text'], 'provider': 'local-fixture',
+             'contextWindow': 32768, 'maxTokens': 4096, 'reasoning': False}]})
+        self.service.local_select = Mock()
+        async with self.open_new():
+            await self.click('#continue')
+            self.widget('#guided-ports', Input).value = '8008'
+            await self.click('#guided-find')
+            await wait_for(self.pilot, lambda: self.app.screen.guidance.models)
+            self.widget('#guided-model-result', Select).value = 0
+            await self.click('#guided-key')
+            await self.click('#local-key-choose')
+            self.widget('#managed-key', Input).value = 'synthetic-only'
+            await self.click('#credential-apply')
+            await self.click('#local-key-done')
+            await self.click('#apply')
+            await self.click('#apply')
+            await self.check_step('review')
+            self.assertNotIn('synthetic-only', str(self.widget('#guided-summary').render()))
+            self.assertIn('Choose model after starting', str(self.widget('#guided-summary').render()))
+            self.widget('#open-editor', Checkbox).value = False
+            await self.click('#apply')
+            await wait_for(self.pilot, lambda: isinstance(self.app.screen, ModelDialog) and self.app.screen.models)
+            self.widget('#model-results', OptionList).highlighted = 0
+            await self.click('#model-save')
+            await wait_for(self.pilot, lambda: self.service.local_select.called)
+            self.service.local_select.assert_called_once_with(self.name, 'local-fixture', 'chat')
+
+    async def test_expert_uses_workstation_defaults_and_explicit_native_sign_in(self):
+        async with self.open_new():
+            self.app.defaults['profile'] = 'developer-postgres'
+            await self.click('#setup-mode')
+            self.assertEqual(self.widget('#profile', Select).value, 'developer-postgres')
+            await self.click('#continue')
+            self.assertTrue(self.widget('#local-models', Checkbox).value)
+            self.assertEqual(self.widget('#model-ports', Input).value, '1234')
+            self.assertEqual(self.widget('#network', Select).value, 'unrestricted')
+            self.assertTrue(self.widget('#subagents', Checkbox).value)
+            await self.click('#back')
+            with patch('ai_sandbox_factory.sandbox_tui.can_copy_primary_sign_in', return_value=True):
+                self.widget('#primary-agent', Select).value = 'codex'
+                await self.click('#continue')
+                self.assertEqual(self.widget('#primary-auth', Select).value, 'copy')
+                await self.click('#switch-mode')
+                await self.check_step('model')
+                await self.click('#apply')
+                await self.check_step('access')
+                await self.click('#apply')
+                await self.check_step('review')
+                summary = str(self.widget('#guided-summary').render())
+                self.assertIn('Copy this computer', summary)
+                self.assertIn('Unrestricted', summary)
+                self.assertIn('developer-postgres', summary)

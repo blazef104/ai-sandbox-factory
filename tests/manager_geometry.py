@@ -151,9 +151,11 @@ def expand_creation_sections(page):
     """Use the real disclosure controls before exercising optional creation fields."""
     from playwright.sync_api import expect
     next_step = page.get_by_role('button', name='Continue to settings', exact=True)
+    groups = page.locator('details.creation-group')
+    # A resumed Expert draft may still be loading over the Simple workspace.
+    expect(next_step.or_(groups.filter(visible=True).first).first).to_be_visible()
     if next_step.is_visible():
         next_step.click()
-    groups = page.locator('details.creation-group')
     expect(groups.first).to_be_visible()
     # Agent choices can add sections while the workspace step is closing.
     expect(page.get_by_text('Loading choices for this coding agent and profile…', exact=True)).to_be_hidden()

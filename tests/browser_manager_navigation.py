@@ -145,6 +145,7 @@ def check(output):
                     expect(page.get_by_label('Memory limit', exact=True)).to_have_value('9g')
                     navigation.get_by_role('button', name='Sandboxes', exact=True).click()
                     page.get_by_role('button', name='New sandbox', exact=True).click()
+                    page.get_by_role('button', name='Expert', exact=True).click()
                     expect(page.get_by_label('Sandbox name', exact=True)).to_be_visible()
                     page.get_by_role('button', name='Requests', exact=True).click()
                     expect(page.get_by_role('heading', name='Settings requests', exact=True)).to_be_visible()

@@ -157,7 +157,7 @@ def restore(names, saved):
     return result
 
 
-def snapshots(names, saved=None, cache=None, warn=print, *, download_curlie=True, curlie_revision=None):
+def snapshots(names, saved=None, cache=None, warn=print, *, download_curlie=True, curlie_revision=None, preview=False):
     """Use bundled rules or refresh trusted sources with offline fallback."""
     names = selected(names)
     if not names:
@@ -170,11 +170,11 @@ def snapshots(names, saved=None, cache=None, warn=print, *, download_curlie=True
     if curlie_names:
         pinned = curlie_catalog.assigned(saved)
         revision = curlie_revision or (pinned and pinned['revision'])
-        if not revision and download_curlie:
+        if not revision and download_curlie and not preview:
             revision = curlie_catalog.refresh(cache, log=warn)['revision']
         if revision:
             try:
-                curlie_download, curlie_rules = curlie_catalog.read(cache, revision, curlie_names)
+                curlie_download, curlie_rules = curlie_catalog.read(cache, revision, curlie_names, preview=preview)
             except ValueError:
                 if curlie_revision or not all(saved.get(name, {}).get('curlie_download') for name in curlie_names):
                     raise
@@ -208,7 +208,7 @@ def snapshots(names, saved=None, cache=None, warn=print, *, download_curlie=True
         except (OSError, ValueError):
             pass
         value = copy.deepcopy(cached.get('group') or saved.get(name) or available[name])
-        if now - cached.get('checked_at', 0) >= 86400:
+        if not preview and now - cached.get('checked_at', 0) >= 86400:
             try:
                 if name.startswith('dev-'):
                     entries = expand_v2fly(name[4:], read_v2fly)

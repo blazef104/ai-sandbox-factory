@@ -980,7 +980,7 @@ class Service:
         choices = draft.get('_provider_credential_choices', {})
         local_keys = draft.get('_local_model_keys', {})
         discover = not draft['open_editor'] and (draft.get('local_model_ports') or draft.get('model_providers'))
-        if not (keys or choices or local_keys or discover):
+        if not (keys or choices or local_keys or discover or '_local_selection' in draft):
             return
         with operation_locks.sandbox(name, 'configure providers for'):
             config = self.pi_config(name)
@@ -1002,6 +1002,9 @@ class Service:
                     raise ValueError(f'No model provider is enabled for {name}. Select a provider before requesting discovery.')
                 for row in selected:
                     refresh.setdefault(row['name'], None)
+            elif '_local_selection' in draft:
+                # The editor cannot select a model that hasn't been discovered yet.
+                refresh.setdefault('local', None)
             for provider, key in refresh.items():
                 try:
                     model_providers.configure(config, state, 'refresh', provider, key, log=log)

@@ -20,7 +20,65 @@ from manager_geometry import expand_creation_sections
 from ai_sandbox_factory import manager, manager_application, operations, sandbox
 
 
-def check(output, unrestricted=False):
+def expert_review(page, name, workspace, port, unrestricted):
+    page.get_by_role('button', name='Expert', exact=True).click()
+    page.get_by_label('Sandbox name', exact=True).fill(name)
+    page.get_by_label('Coding agent', exact=True).select_option('pi')
+    page.get_by_label('Workspace folder', exact=True).fill(str(workspace))
+    expand_creation_sections(page)
+    for label, value in (('Memory limit', '4g'), ('Local model ports', str(port))):
+        page.get_by_label(label, exact=True).fill(value)
+    for label, value in (('Container profile', 'base'), ('Container engine', 'podman'),
+                         ('Image setup', 'prebuilt'), ('Network mode', 'allowlist'), ('Open with', 'browser')):
+        page.get_by_role('combobox', name=label, exact=True).select_option(value)
+    page.get_by_label('Browser tools', exact=True).uncheck()
+    network = page.get_by_label('Network mode', exact=True)
+    network.select_option('unrestricted')
+    expect(page.get_by_role('button', name='Use Restricted networking')).to_have_count(0)
+    if not unrestricted:
+        network.select_option('allowlist')
+    expect(network).to_have_value('unrestricted' if unrestricted else 'allowlist')
+    expect(page.get_by_label('Local model ports', exact=True)).to_have_value(str(port))
+    page.get_by_role('button', name='Review sandbox', exact=True).click()
+    expect(page.get_by_role('heading', name='Review new sandbox', exact=True)).to_be_visible()
+    if not unrestricted:
+        expect(page.get_by_text(f'local-model.internal:{port}', exact=False)).to_be_visible()
+
+
+def simple_review(page, name, workspace, port, other_port):
+    expect(page.get_by_role('button', name='Simple', exact=True)).to_have_attribute('aria-pressed', 'true')
+    page.get_by_label('Agent', exact=True).select_option('pi')
+    page.get_by_label('Sandbox name', exact=True).fill(name)
+    page.get_by_label('Workspace on this computer', exact=True).fill(str(workspace))
+    page.get_by_role('button', name='Choose model', exact=True).click()
+    page.get_by_role('button', name='Use existing folder', exact=True).click()
+    page.get_by_label('Local model ports', exact=True).fill(f'{other_port},{port}')
+    page.get_by_role('button', name='Find models', exact=True).click()
+    choices = page.locator('.guided-results').get_by_role('radio')
+    expect(choices).to_have_count(4)
+    first = page.get_by_role('radio', name=re.compile(f'fixture-one.*{other_port}'))
+    second = page.get_by_role('radio', name=re.compile(f'fixture-two.*{port}'))
+    first.check()
+    search = page.get_by_role('searchbox', name='Filter models')
+    search.fill('two')
+    expect(choices).to_have_count(2)
+    second.check()
+    search.fill('one')
+    expect(first).not_to_be_checked()
+    search.clear()
+    expect(second).to_be_checked()
+    page.get_by_role('button', name='Choose access', exact=True).click()
+    page.get_by_role('radio', name=re.compile('Model connections only')).check()
+    page.get_by_role('button', name='Review', exact=True).click()
+    expect(page.get_by_role('heading', name=f'Review {name}', exact=True)).to_be_visible(timeout=30000)
+    summary = page.locator('.guided-summary')
+    expect(summary).to_contain_text(f'Local · {port} · factory-fixture-two')
+    expect(summary).not_to_contain_text(str(other_port))
+    expect(summary).to_contain_text('Model connections only')
+
+
+def check(output, unrestricted=False, *, expert=False):
+    expert = expert or unrestricted
     if PRIVATE:
         runner = ROOT / 'ai_sandbox_factory/providers/provider-runner.mjs'
         assert Path(sandbox.__file__).resolve().parent == runner.parent.parent
@@ -52,7 +110,8 @@ def check(output, unrestricted=False):
             requests.append(('POST', self.path))
             self.send_error(405, 'Inference is disabled in this metadata-only fixture')
     with tempfile.TemporaryDirectory(prefix='factory-browser-models-') as temporary, \
-            ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, \
+            ThreadingHTTPServer(('127.0.0.1', 0), Handler) as other:
         root = Path(temporary)
         state_root, workspace = root / 'state', root / 'project'
         def check_network(config):
@@ -68,8 +127,9 @@ def check(output, unrestricted=False):
         sentinel.write_text('Keep this project.')
         name = 'manager-models-' + uuid.uuid4().hex[:8]
         manager_started = False
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
+        threads = [threading.Thread(target=fixture.serve_forever) for fixture in (server, other)]
+        for thread in threads:
+            thread.start()
         def milestone(text):
             print(text, flush=True)
             with (output / 'progress.log').open('a') as log:
@@ -93,27 +153,11 @@ def check(output, unrestricted=False):
                     expect(page).to_have_title('AI Sandbox Factory')
                     milestone('Creating a disposable local-model sandbox through the browser')
                     page.get_by_role('button', name='New sandbox', exact=True).click()
-                    page.get_by_label('Sandbox name', exact=True).fill(name)
-                    page.get_by_label('Coding agent', exact=True).select_option('pi')
-                    page.get_by_label('Workspace folder', exact=True).fill(str(workspace))
-                    expand_creation_sections(page)
-                    for label, value in (('Memory limit', '4g'), ('Local model ports', str(server.server_port))):
-                        page.get_by_label(label, exact=True).fill(value)
-                    for label, value in (('Container profile', 'base'), ('Container engine', 'podman'),
-                                         ('Image setup', 'prebuilt'), ('Network mode', 'allowlist'), ('Open with', 'browser')):
-                        page.get_by_role('combobox', name=label, exact=True).select_option(value)
-                    page.get_by_label('Browser tools', exact=True).uncheck()
-                    network = page.get_by_label('Network mode', exact=True)
-                    network.select_option('unrestricted')
-                    expect(page.get_by_role('button', name='Use Restricted networking')).to_have_count(0)
-                    if not unrestricted:
-                        network.select_option('allowlist')
-                    expect(network).to_have_value('unrestricted' if unrestricted else 'allowlist')
-                    expect(page.get_by_label('Local model ports', exact=True)).to_have_value(str(server.server_port))
-                    page.get_by_role('button', name='Review sandbox', exact=True).click()
-                    expect(page.get_by_role('heading', name='Review new sandbox', exact=True)).to_be_visible()
-                    if not unrestricted:
-                        expect(page.get_by_text(f'local-model.internal:{server.server_port}', exact=False)).to_be_visible()
+                    if expert:
+                        expert_review(page, name, workspace, server.server_port, unrestricted)
+                    else:
+                        simple_review(page, name, workspace, server.server_port, other.server_port)
+                        page.screenshot(path=str(output / 'model-review.png'), full_page=True)
                     with page.expect_response(lambda response: response.url.endswith('/api/creation/apply')) as creation_reply:
                         page.get_by_role('button', name='Create and start sandbox', exact=True).click()
                     assert creation_reply.value.status == 200, creation_reply.value.text()
@@ -130,7 +174,16 @@ def check(output, unrestricted=False):
                     check_network(config)
                     service = operations.Service(state_root)
                     try:
+                        assert config['local_model_ports'] == str(server.server_port), config['local_model_ports']
+                        if not expert:
+                            assert not config['options']['website_groups']
+                            assert not config['options']['web_access']['enabled']
+                            assert f'local-model.internal:{other.server_port}' not in (state_root / name / 'allowlist.txt').read_text()
                         catalogue = service.local_models(name)
+                        if not expert:
+                            chosen, = [row for row in catalogue['models'] if row['id'] == 'factory-fixture-two']
+                            assert service.current_model(name) == {'provider': chosen['provider'], 'model': chosen['id']}
+                            milestone('Simple setup selected model two from the reviewed port before Open')
                         assert {model['id'] for model in catalogue['models']} >= {'factory-fixture-one', 'factory-fixture-two'}, catalogue
                     finally:
                         service.close()
@@ -257,7 +310,8 @@ def check(output, unrestricted=False):
                     assert not errors, errors
                     assert not any(method == 'POST' for method, _ in requests), requests
                     report.write_text(json.dumps({'status': 'passed', 'network': config['network'],
-                        'flows': ['New with reviewed host-local ports and selected network mode',
+                        'flows': ['New with reviewed host-local ports and selected network mode' if expert else
+                                  'Simple setup selected model two from four choices and granted only the chosen port',
                         'real local metadata discovery', 'Open loads the editor workbench', 'forced old/new catalogue consumers', 'saved model draft across navigation',
                         'two default-model selections through actual Pi', 'explicit catalogue refresh', 'reviewer uses current chat model',
                         'narrow models layout', 'offline diagnostic preserves stopped container'],
@@ -274,7 +328,9 @@ def check(output, unrestricted=False):
             if (state_root / name).is_dir():
                 command('delete', name)
             server.shutdown()
-            thread.join()
+            other.shutdown()
+            for thread in threads:
+                thread.join()
             assert sentinel.read_text() == 'Keep this project.'
 
 
@@ -282,5 +338,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--unrestricted', action='store_true')
+    parser.add_argument('--expert', action='store_true', help='Exercise Expert setup instead of Simple')
     args = parser.parse_args()
-    check(args.output.resolve(), args.unrestricted)
+    check(args.output.resolve(), args.unrestricted, expert=args.expert)

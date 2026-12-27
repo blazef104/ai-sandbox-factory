@@ -49,6 +49,7 @@ export interface Field {
 	visible_when?: Record<string, string>;
 }
 export interface Control {
+	compatible?: boolean;
 	id: string;
 	label: string;
 	category: string;

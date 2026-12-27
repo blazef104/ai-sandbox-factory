@@ -1680,6 +1680,19 @@ def refresh_shell_network(config, state):
         write_json(path, value)
 
 
+def chat_protocol(agent, route):
+    """The API dialect a native chat client can use for this managed route."""
+    prefix = route.get('basePath', '')
+    paths = {op['path'] for op in route.get('operations', ()) if op['method'] == 'POST'}
+    if prefix + '/chat/completions' in paths:
+        return 'chat_completions'
+    if prefix + '/v1/messages' in paths:
+        return 'anthropic_messages'
+    if agent == 'opencode' and prefix + '/responses' in paths:
+        return 'responses'
+    return None
+
+
 def prepare_options(config, state):
     from . import git_settings
     selected = options(config.get('options'))
@@ -1709,14 +1722,8 @@ def prepare_options(config, state):
         endpoints = {}
         for name, route in inference.routes(config).items():
             prefix = route.get('basePath', '')
-            paths = {op['path'] for op in route['operations'] if op['method'] == 'POST'}
-            endpoint = f'http://127.0.0.1:{inference.PORT}/r/{name}' + prefix
-            if prefix + '/chat/completions' in paths:
-                endpoints[endpoint] = 'chat_completions'
-            elif prefix + '/v1/messages' in paths:
-                endpoints[endpoint] = 'anthropic_messages'
-            elif agent == 'opencode' and prefix + '/responses' in paths:
-                endpoints[endpoint] = 'responses'
+            if protocol := chat_protocol(agent, route):
+                endpoints[f'http://127.0.0.1:{inference.PORT}/r/{name}' + prefix] = protocol
         write_json(target / (agent + '.json'), {
             'endpoints': endpoints, 'settings_requests': True, 'sandbox_context': True,
             'browser': selected['browser'],

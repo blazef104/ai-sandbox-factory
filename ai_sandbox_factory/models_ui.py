@@ -385,13 +385,15 @@ class ModelDialog(EntryDialog):
                     yield Static('Default for new conversations only.', classes='section-intro')
             yield Static('Loading catalogue…',id='model-error',markup=False)
             if self.offer_later:
-                yield Static('Later keeps this choice in Jobs. Skip keeps the current default.', classes='setting-help')
+                yield Static('Later keeps this choice in Jobs.' + (' Skip keeps the current default.' if self.optional else ''),
+                             classes='setting-help')
             with Horizontal(classes='buttons dialog-actions'):
                 yield Button('Refresh catalogue', id='model-refresh')
                 yield Static('', classes='action-spacer')
                 if self.offer_later:
                     yield Button('Later', id='model-later')
-                yield Button('Skip' if self.optional else 'Cancel',id='model-cancel')
+                if self.optional or not self.offer_later:
+                    yield Button('Skip' if self.optional else 'Cancel',id='model-cancel')
                 yield Button('Use as default',id='model-save',variant='primary',disabled=True)
 
     def on_mount(self):
@@ -403,13 +405,18 @@ class ModelDialog(EntryDialog):
         if not self.busy:
             self.dismiss(self.LATER if self.offer_later else None)
 
+    def catalogue(self, service, refresh):
+        if self.provider == 'local':
+            return service.local_models(self.sandbox_name, refresh=refresh)
+        request = service.plugin_model if self.plugin_label else service.hosted_request
+        return request(self.sandbox_name, 'catalogue', provider=self.provider, refresh=refresh)
+
     def refresh_catalogue(self):
         app, name, provider = self.app, self.sandbox_name, self.provider
         plugin = self.plugin_label
         generation = object()
-        request = app.service.plugin_model if plugin else app.service.hosted_request
         def refresh(log):
-            reply = request(name, 'catalogue', provider=provider, refresh=True)
+            reply = self.catalogue(app.service, True)
             log(f'Refreshed catalogue: {len(reply["models"])} models.')
             for model in reply['models']:
                 log(model['id'])
@@ -455,8 +462,7 @@ class ModelDialog(EntryDialog):
             return
         self.show_model_status('Refreshing catalogue…' if refresh else 'Loading catalogue…')
         try:
-            request = self.app.service.plugin_model if self.plugin_label else self.app.service.hosted_request
-            reply = await asyncio.to_thread(request, self.sandbox_name, 'catalogue', provider=self.provider, refresh=refresh)
+            reply = await asyncio.to_thread(self.catalogue, self.app.service, refresh)
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             if live_ui_owner(self) and generation is self.catalogue_request:
                 self.show_model_status(str(error), error=True)
@@ -511,6 +517,7 @@ class ModelDialog(EntryDialog):
             return
         app, name, provider = self.app, self.sandbox_name, self.provider
         model = self.filtered[index]['id']
+        local_provider = self.filtered[index].get('provider') if provider == 'local' else None
         plugin = self.plugin_label
         def target_fields():
             if not plugin and provider == 'azure':
@@ -524,6 +531,9 @@ class ModelDialog(EntryDialog):
             if test:
                 app.service.hosted_test(name, provider, model, **fields)
                 log('The model responded successfully.')
+            elif provider == 'local':
+                app.service.local_select(name, local_provider, model)
+                log('Selected chat model: ' + model)
             elif plugin:
                 app.service.plugin_model(name, 'select', provider=provider, model=model)
                 log('Selected chat model: ' + model)

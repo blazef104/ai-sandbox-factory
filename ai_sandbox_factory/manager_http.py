@@ -271,6 +271,12 @@ class HTTP:
                         value = await self.metadata_catalogue(image_generation.discover, body)
                     elif request.method == 'GET' and path == '/api/creation':
                         value = await asyncio.to_thread(self.application.creation_metadata)
+                    elif request.method == 'POST' and path == '/api/creation/models':
+                        value = await asyncio.to_thread(self.application.creation_models, body)
+                    elif request.method == 'POST' and path == '/api/creation/sites':
+                        value = await asyncio.to_thread(self.application.creation_sites, body)
+                    elif request.method == 'POST' and path == '/api/creation/workspace':
+                        value = await asyncio.to_thread(self.application.creation_workspace, body)
                     elif request.method == 'POST' and path == '/api/creation/import':
                         value = await asyncio.to_thread(self.application.creation_import, body)
                     elif request.method == 'POST' and path == '/api/creation/template':

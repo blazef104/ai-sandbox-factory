@@ -5,14 +5,57 @@ Use Factory to create, open, and manage sandboxes. If you choose Pi, start with
 For a different Pi setup, pick **Custom profile…** or install a profile from
 **Library…**. [Create a sandbox](../README.md#create-a-sandbox)
 
+## Simple setup
+
+**New sandbox** starts in Simple mode in both managers. Give the project a name,
+check the proposed folder and choose a model connection or sign-in. Factory
+creates missing folders only when you create the sandbox. An existing workspace
+is writable. For additional read-only folders, use **Expert**.
+
+For a local model, enter up to eight individual ports separated by commas and choose
+**Find models**. Factory asks those servers for model information on this
+computer. Select the model and port you want. Only that server is granted,
+and the sandbox may be able to use other models it serves. If a key is required,
+set it for that server and choose the model after startup. If Factory cannot
+confirm a selection, check **Models** before opening the client.
+
+Choose a website list separately from the model connection.
+
+| Access | What the agent can reach |
+| --- | --- |
+| Model connections only | Required model or sign-in services. No additional website categories or optional search. |
+| News & reference | Adds the press, reference and science lists. |
+| Developer sites | Adds GitHub, Python, npm, Rust and Read the Docs to News & reference. |
+
+Inspect the included categories to search the current local lists. A leading dot
+includes subdomains. Lists can refresh at creation. Allowed sites can receive
+uploads. **Allow unrestricted access…** also permits
+connections to reachable local services. This requires a separate confirmation.
+Hosted model services can receive prompts and relevant file content even with
+website access set to model connections only.
+
+For Pi and Hermes, optional search sends queries to Exa. This does not grant
+direct access to the sites in the results. OpenCode manages its own search within
+the network rules. Pi starts with automatic review. Choose interactive review or
+manual approval if you want to participate in decisions. Other agents show their
+own approval behaviour.
+
+**Use saved setup…** suggests the agent, local ports, website list and approval
+setting from a compatible restricted sandbox. Pick a fresh workspace and confirm
+the model or sign-in, then check Review. Credentials, extra folders, search,
+custom destinations and other grants are excluded. Use [Copy settings](#copy-a-setup-to-a-new-sandbox)
+for the full configuration. Choose **Expert** from the start to use workstation
+defaults. When a draft has advanced choices Simple cannot represent, keep
+editing in Expert.
+
 ## Choose a coding agent
 
-Under **New sandbox → Coding agent**, select Pi, Hermes, OpenCode, Codex, Claude Code or
+Under **New sandbox**, select Pi, Hermes, OpenCode, Codex, Claude Code or
 Antigravity. To work with another agent later, create a separate sandbox.
 
 For Pi, choose a profile and connect a model. Codex, Claude Code and Antigravity
-use your subscription sign-in. Where supported, **Copy sign-in from this computer**
-is selected by default. To start a fresh login, choose **Sign in inside the sandbox**.
+use your subscription sign-in. Simple starts with a separate login. In Expert, **Copy sign-in from this computer**
+is selected by default where supported. To start a fresh login, choose **Sign in inside the sandbox**.
 For Antigravity, use personal Google OAuth. Enterprise login, Application Default
 Credentials (ADC) and API keys are outside this sign-in flow.
 
@@ -100,7 +143,7 @@ keys only when you select that option. Reopen Hermes after changing providers.
 
 #### Local images in Hermes
 
-In New sandbox, expand **Image generation** under **Models**. For an existing
+In **New sandbox → Expert**, expand **Image generation** under **Models**. For an existing
 Hermes sandbox, look under **Model Providers** in Settings. Turn on the switch
 and enter the port of a local
 OpenAI-compatible image server, then choose **Find image models** or type its
@@ -119,7 +162,7 @@ image routes and leaves the chat model and photo input unchanged.
 
 #### Hosted connectors in Hermes
 
-**Allow Nous-hosted connectors** is off by default. In New sandbox or Settings,
+**Allow Nous-hosted connectors** is off by default. In **New sandbox → Expert** or **Settings**,
 open **Network and Web Search** to opt in to connections managed by Nous, such
 as Gmail sign-in. Locally configured MCP servers work independently. Turning
 this off blocks hosted connector use in Hermes. Revoke any previous grants
@@ -132,7 +175,7 @@ Existing sandboxes need a workspace image that supports this setting.
 
 #### Hermes Mobile on a private tailnet
 
-In **New sandbox** or **Settings**, open **Editor → Hermes Mobile** on a rootless
+In **New sandbox → Expert** or **Settings**, open **Editor → Hermes Mobile** on a rootless
 Podman host. Enable the gateway and choose a free localhost port (default
 `9120`). Keep a separate port for each sandbox. You can still choose the
 terminal as your usual client.
@@ -307,7 +350,7 @@ and development tools. Additional profile services and credential containers are
 listed separately. The same name appears on **Container profile…** and in the
 agent’s sandbox instructions.
 
-Press **D** on the dashboard to change the defaults for new sandboxes.
+Press **D** on the dashboard to change the defaults for new Expert sandboxes.
 
 Closing Factory or the editor leaves the sandbox running. Deleting it removes
 its containers, private home, saved chats, and editor settings. Your workspace

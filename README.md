@@ -59,14 +59,28 @@ to edit files, chat and use the terminal in VS Code. [Web manager guide](docs/we
 
 ## Create a sandbox
 
-1. Choose **New sandbox** and select a **Coding agent**. Choose a compatible **Container profile**. Pick your **Workspace**, check the **Sandbox name**, then choose **Continue**.
-2. On **Review sandbox**, set up the agent you chose.
-   - **Pi** — Open **Model Providers**. For a local model, enable **Connect to models on this computer** and enter the server port, usually `8000`. If a model is missing, check that the server is running and refresh the model list. For OpenRouter, Together, Azure/Foundry or Bedrock, choose **Connect hosted provider…**. Hosted credentials stay in a separate container. [Local models](docs/usage.md#local-models) · [Hosted models](docs/hosted-models.md)
-   - **OpenCode** — Enter your local model ports or choose a provider. Keep **OpenCode Web** or select **OpenCode CLI** under **Editor**.
-   - **Hermes** — Choose a chat model connection in **Model Providers**. Set up [Voice input and Voice output](docs/voice-input.md) separately for dictation and reading replies aloud. Choose **Hermes Webapp** or **Hermes CLI** under **Editor**. For a phone on your tailnet, set up [Hermes Mobile](docs/usage.md#hermes-mobile-on-a-private-tailnet).
-   - **Codex, Claude Code or Antigravity** — **Copy sign-in from this computer** is selected by default where supported. Choose **Sign in inside the sandbox** if you want a fresh login. [Agent sign-in](docs/usage.md#choose-a-coding-agent)
-3. Open **Connectors** if your agent needs SSH, Git, AWS or an installed HTTPS service. Choose what this sandbox may use. You can make this choice later in **Settings → Connectors**. [Connector setup](docs/connectors.md)
-4. Choose **Create and start sandbox**. If you skipped model setup for Pi, choose **Open Model Providers** to configure it, or **Create without a model** to set it up later. Leave the option to open your agent checked if you want to begin working as soon as the sandbox is ready. If Pi asks you to choose a hosted model, select the model, choose **Use as default**, then **Continue**.
+Choose **New sandbox** in the web or terminal manager. **Simple** starts with a
+fresh setup. Choose **Expert** at the start to use your workstation defaults,
+a custom container profile or multiple model connections.
+
+1. **Workspace** — Pick an agent and name the sandbox. Factory suggests
+   `~/Sandboxes/<name>`. You can also choose an existing project. Changes the
+   agent makes there affect your original files.
+2. **Model** — For Pi, Hermes or OpenCode, enter your [local server](docs/usage.md#local-models)
+   port and choose **Find models**, or connect a [hosted provider](docs/hosted-models.md)
+   or installed plugin. Codex, Claude Code and Antigravity show [Sign-in](docs/usage.md#choose-a-coding-agent) instead.
+3. **Access** — Choose the websites the agent can reach. The default allows news
+   and reference sites. Search is a separate choice for supported agents.
+4. **Review** — Check the workspace, model, access and approvals. Choose
+   **Create and start sandbox**. If the connection needs a model selection,
+   choose it in **Models** after startup.
+
+For another project, **Use saved setup…** can suggest settings from an eligible
+sandbox. [What gets reused](docs/usage.md#simple-setup)
+
+Use **Expert** or **Settings** for [connectors](docs/connectors.md),
+[voice](docs/voice-input.md), [Hermes Mobile](docs/usage.md#hermes-mobile-on-a-private-tailnet),
+extra folders and other advanced options.
 
 Your agent’s tools and project files are in the **Main agent sandbox**.
 Profiles can also add profile services, each in its own container.

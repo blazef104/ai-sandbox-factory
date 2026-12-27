@@ -42,6 +42,8 @@ from .settings_catalog import (
     NO_SYSTEM_PROMPT_ADD_ON, PROVIDER_PLUGINS_LABEL, SYSTEM_PROMPT_LABEL, SYSTEM_PROMPT_LIBRARY_LABEL, WEB_SEARCH_LABEL,
 )
 from .folders_ui import FolderFields
+from . import creation_workspace, simple_setup
+from .guided_ui import GuidedSetup, SavedSetup
 from .gpu_ui import GPUChoices
 from .file_browser import FolderPicker, PathField
 from .communications_ui import CommunicationsForm, communications_summary
@@ -2913,8 +2915,12 @@ class CreationRequest(NamedTuple):
 
 
 class NewSandbox(Screen):
-    def __init__(self, draft=None, search_keys=None, *, imported=None):
+    def __init__(self, draft=None, search_keys=None, *, imported=None, guided=False):
         super().__init__()
+        self.guided = self.simple = guided
+        self.saved_setup = None
+        self.suggested_path = ''
+        self.review_cache = {}
         self.copied_draft = draft
         self.connector_draft = {}
         self.search_keys = {} if imported is not None and search_keys is None else search_keys
@@ -2925,7 +2931,7 @@ class NewSandbox(Screen):
     BINDINGS = [Binding('escape', 'back', 'Back')]
 
     def compose(self):
-        settings = self.copied_draft or self.app.defaults
+        settings = self.copied_draft or (simple_setup.defaults() if self.simple else self.app.defaults)
         profiles = profile_titles()
         self.summaries = registry.profile_summaries()
         self.profile_paths = {name: row['path'] for name, row in registry.installed('profile').items()}
@@ -2957,23 +2963,84 @@ class NewSandbox(Screen):
                 yield Label('Custom profile folder')
                 yield PathField('custom-profile', title='Choose custom profile folder', placeholder='~/profiles/my-profile')
                 yield Static('Folder containing profile.json, Dockerfile and profile.md.', classes='setting-help')
+            if self.guided:
+                yield from self.name_field()
             with Vertical(classes='setting'):
                 yield Label('Workspace')
                 yield PathField('workspace', settings['workspace_parent'], title='Choose workspace folder', browse_id='browse')
                 yield Feedback('', id='workspace-error', classes='error', markup=False)
-                yield Checkbox('Create this workspace folder if it does not exist', id='mkdir')
-            with Vertical(id='sandbox-name-setting', classes='setting'):
-                yield Label('Sandbox name')
-                yield Input(id='name')
+                yield Checkbox('Create this workspace folder if it does not exist', id='mkdir', value=self.simple)
+                if self.guided:
+                    yield Static('', id='workspace-help', markup=False, classes='setting-help')
+            if not self.guided:
+                yield from self.name_field()
             yield Feedback('', id='new-error', classes='error', markup=False)
         with Horizontal(classes='wizard-actions'):
             yield Button('Cancel', id='cancel')
+            if self.guided:
+                yield Button('Expert', id='setup-mode')
+                self.setups = simple_setup.saved(self.app.state_root)
+                if self.setups:
+                    yield Button('Use saved setup…', id='saved-setup')
             yield Button('Continue', id='continue', variant='primary')
         yield Footer()
+
+    def name_field(self):
+        with Vertical(id='sandbox-name-setting', classes='setting'):
+            yield Label('Sandbox name')
+            yield Input(id='name')
 
     def on_mount(self):
         self.refresh_profiles()
         self.profile_changed()
+        if self.guided:
+            self.set_mode(True)
+
+    def set_mode(self, simple):
+        self.simple = simple
+        self.set_class(simple, 'simple')
+        self.query_one('#setup-mode', Button).label = 'Expert' if simple else 'Simple'
+        self.query_one('#new-title', Label).update('New sandbox · Simple · 1 of 4 · Workspace' if simple
+                                                   else 'New sandbox · Expert · 1 of 2')
+        self.query_one('#continue', Button).label = 'Continue'
+        if self.setups:
+            self.query_one('#saved-setup').display = simple and not self.review_cache
+        self.profile_changed()
+        self.workspace_help()
+
+    def reuse(self, selected):
+        if not selected or not active_ui_owner(self):
+            return
+        self.saved_setup = selected
+        self.query_one('#primary-agent', Select).value = selected['agent']
+        self.query_one('#name', Input).focus()
+        self.notify('Check the model, then review the saved access choices.')
+
+    @on(Input.Changed, '#name')
+    def suggest_workspace(self):
+        if not self.simple:
+            return
+        field = self.query_one('#workspace', Input)
+        if field.value and field.value != self.suggested_path:
+            return
+        name = self.query_one('#name', Input).value.strip()
+        self.suggested_path = str(Path(simple_setup.workspace_root()) / name) if SANDBOX_NAME.fullmatch(name) else ''
+        field.value = self.suggested_path
+        self.query_one('#mkdir', Checkbox).value = True
+
+    def workspace_help(self):
+        if not self.guided:
+            return
+        helper = self.query_one('#workspace-help', Static)
+        helper.display = self.simple
+        if self.simple:
+            value = self.query_one('#workspace', Input).value.strip()
+            try:
+                existing = value and host_platform.local_path(value).exists()
+            except (OSError, ValueError):
+                existing = False
+            helper.update('Existing folder · Edits and deletions affect the original files.' if existing
+                          else 'The agent can edit files in this folder.')
 
     def refresh_profiles(self):
         agent = self.query_one('#primary-agent', Select).value
@@ -2996,12 +3063,14 @@ class NewSandbox(Screen):
     def coding_agent_changed(self):
         self.refresh_profiles()
         self.profile_changed()
+        if self.saved_setup and self.saved_setup['agent'] != self.query_one('#primary-agent', Select).value:
+            self.saved_setup = None
         self.suggest_name()
 
     @on(Select.Changed, '#profile')
     def profile_changed(self):
         profile = self.query_one('#profile', Select).value
-        self.query_one('#profile-setting').display = True
+        self.query_one('#profile-setting').display = not self.simple or profile != 'base'
         self.query_one('#custom-profile-fields').display = profile == 'custom'
         summary = '' if self.copied_draft else self.summaries.get(profile, '')
         helper = self.query_one('#profile-summary', Static)
@@ -3021,6 +3090,9 @@ class NewSandbox(Screen):
         workspace = self.query_one('#workspace', Input).value
         if workspace != getattr(self, 'invalid_workspace', None):
             self.query_one('#workspace-error', Feedback).update('')
+        self.workspace_help()
+        if self.simple and self.suggested_path == workspace:
+            return
         current = self.query_one('#name', Input)
         if not current.value or current.value == getattr(self, 'suggested', ''):
             workspace = self.query_one('#workspace', Input).value
@@ -3036,6 +3108,19 @@ class NewSandbox(Screen):
         event.stop()
         if event.button.id == 'cancel':
             self.action_back()
+        elif event.button.id == 'setup-mode':
+            if self.simple and not self.review_cache and not self.saved_setup:
+                defaults = self.app.defaults
+                profile = defaults.get('profile')
+                if profile in self.profiles and self.query_one('#profile', Select).value == 'base':
+                    self.query_one('#profile', Select).value = profile
+                if not self.query_one('#workspace', Input).value:
+                    self.query_one('#workspace', Input).value = defaults.get('workspace_parent', '')
+                    self.query_one('#mkdir', Checkbox).value = False
+            self.set_mode(not self.simple)
+            self.query_one('#primary-agent', Select).focus()
+        elif event.button.id == 'saved-setup':
+            self.app.push_screen(SavedSetup(self.setups), self.reuse)
         elif event.button.id == 'new-profile-guide':
             profile = self.query_one('#profile', Select).value
             self.app.push_screen(ProfileGuide(profile_titles().get(profile, profile), self.guide))
@@ -3061,7 +3146,11 @@ class NewSandbox(Screen):
                 name = self.query_one('#name', Input).value.strip()
                 if not SANDBOX_NAME.fullmatch(name):
                     raise ValueError(SANDBOX_NAME_ERROR)
-                if (self.app.state_root / name).exists():
+                if self.simple:
+                    suggestion = simple_setup.free_name(self.app.state_root, name)
+                    if suggestion != name:
+                        raise ValueError(f'That name already exists. Try {suggestion} or choose another name.')
+                elif (self.app.state_root / name).exists():
                     raise ValueError('That name already exists. Choose another name.')
                 focus = '#workspace'
                 workspace_text = self.query_one('#workspace', Input).value.strip()
@@ -3075,8 +3164,26 @@ class NewSandbox(Screen):
                         raise ValueError('Choose an existing workspace or enable folder creation.')
                 elif not workspace.is_dir():
                     raise ValueError('Workspace is not a directory.')
-                draft = (copy_for_agent(self.copied_draft, agent) if self.copied_draft
-                         else preset(metadata['name'], self.app.defaults, metadata.get('defaults')))
+                elif self.simple and self.query_one('#mkdir', Checkbox).value:
+                    def use_existing(yes):
+                        if not active_ui_owner(self):
+                            return
+                        field = self.query_one('#workspace', Input)
+                        if not yes or field.value.strip() != workspace_text:
+                            field.focus()
+                            return
+                        field.value = str(workspace)
+                        self.query_one('#mkdir', Checkbox).value = False
+                        self.query_one('#continue', Button).press()
+
+                    self.app.push_screen(Confirm(
+                        'Edits and deletions affect the original files. Go back to choose a different folder.',
+                        'Use existing folder', title='This workspace already exists', notes=[str(workspace)],
+                        confirm_by_default=False, cancel_label='Go back', on_choice=use_existing))
+                    return
+                draft = (copy_for_agent(self.copied_draft, agent) if self.copied_draft else
+                         preset(metadata['name'], simple_setup.defaults()) if self.simple else
+                         preset(metadata['name'], self.app.defaults, metadata.get('defaults')))
                 draft.update(profile=profile, name=name, workspace=str(workspace),
                              mkdir=self.query_one('#mkdir', Checkbox).value,
                              primary_agent=agent, primary_auth=draft.get('primary_auth', DEFAULT_AUTH) if self.imported else DEFAULT_AUTH)
@@ -3092,10 +3199,19 @@ class NewSandbox(Screen):
                     draft['primary_auth'] = 'login'
                 if agent == 'hermes':
                     draft['options']['browser'] = False
+                if self.simple:
+                    draft['primary_auth'] = 'login'
+                    if self.saved_setup:
+                        row = self.saved_setup
+                        draft['options']['website_groups'] = next(p['groups'] for p in simple_setup.presets()
+                                                                    if p['id'] == row['preset'])
+                        draft['options']['approval' if agent == 'pi' else 'native_approval'] = row['approval']
+                if self.guided:
+                    self.review_screen = self.review_cache.get((agent, profile))
                 draft.update({k: v for k, v in self.connector_draft.items() if k != 'git_identity'})
                 if 'git_identity' in self.connector_draft:
                     draft['options']['git_identity'] = self.connector_draft['git_identity']
-                if self.imported and self.review_screen and (self.review_screen.primary, self.review_screen.draft['profile']) == (agent, profile):
+                if self.review_screen and (self.review_screen.primary, self.review_screen.draft['profile']) == (agent, profile):
                     review = self.review_screen
                     review.draft.update(name=name, workspace=str(workspace), mkdir=draft['mkdir'])
                     review.query_one('#review-project', Details).set_rows([
@@ -3105,13 +3221,15 @@ class NewSandbox(Screen):
                     fields.config = review.draft
                     fields.query_one('#main-workspace', Details).set_rows([('Main workspace', str(workspace) + ' → /workspace')])
                     fields.query_one('#working-directory-field', PathField).root = str(workspace)
+                    if self.guided:
+                        review.guidance.resuming = True
                 else:
-                    self.dispose_review()
-                    review = SettingsForm(draft, search_keys=self.search_keys if agent in ('pi', 'hermes') else {},
-                                          on_create=self.start_creation, imported=self.imported)
-                    if self.imported:
-                        self.review_screen = review
-                        self.app.install_screen(review, 'import-review-' + str(id(self)))
+                    keys = self.search_keys if agent in ('pi', 'hermes') and not self.simple else {}
+                    review = SettingsForm(draft, search_keys=keys, on_create=self.start_creation, imported=self.imported,
+                                          workspace_step=self if self.guided else None)
+                    if self.imported or self.guided:
+                        self.review_screen = self.review_cache[agent, profile] = review
+                        self.app.install_screen(review, 'creation-review-' + str(id(review)))
                 self.app.push_screen(review, self.remember_connectors)
             except (OSError, ValueError) as error:
                 feedback = self.query_one('#workspace-error' if focus == '#workspace' else '#new-error', Feedback)
@@ -3122,7 +3240,8 @@ class NewSandbox(Screen):
                 self.call_after_refresh(feedback.scroll_visible, animate=False)
 
     def remember_connectors(self, values):
-        if values is not None:
+        # Guided forms retain their controls per agent/profile. Don't grant them to a different agent.
+        if values is not None and not self.guided:
             self.connector_draft = values
 
     def start_creation(self, request):
@@ -3139,10 +3258,12 @@ class NewSandbox(Screen):
             self.app.pop_screen()
 
     def dispose_review(self):
-        if self.review_screen and self.review_screen not in self.app.screen_stack:
-            self.app.uninstall_screen(self.review_screen)
-            self.review_screen.remove()
-            self.review_screen = None
+        for review in self.review_cache.values():
+            if review not in self.app.screen_stack:
+                self.app.uninstall_screen(review)
+                review.remove()
+        self.review_cache.clear()
+        self.review_screen = None
 
     def on_unmount(self):
         self.dispose_review()
@@ -3201,9 +3322,10 @@ class SettingsForm(Screen):
     BINDINGS = [Binding('escape', 'back', 'Back'), Binding('escape', 'cancel_edit', 'Cancel')]
 
     def __init__(self, draft, editing=False, defaults=False, search_keys=None, section=None, setting=None,
-                 on_create=None, imported=None, owns_import=False, defaults_receipt=None):
+                 on_create=None, imported=None, owns_import=False, defaults_receipt=None, workspace_step=None):
         super().__init__(classes='settings-review' if not editing and not defaults else None)
         self.draft, self.editing, self.defaults_mode = draft, editing, defaults
+        self.guidance = GuidedSetup(workspace_step) if workspace_step else None
         self._defaults_receipt = defaults_receipt
         self.on_create = on_create
         self.imported = imported
@@ -3256,8 +3378,10 @@ class SettingsForm(Screen):
                         classes='title focused-settings-title')
         elif review:
             origin = ' · from ' + value['reuse_from'] if value.get('reuse_from') else ''
-            yield Label('Review sandbox · 2 of 2' + origin, classes='title focused-settings-title')
+            yield Label('Review sandbox · 2 of 2' + origin, id='review-title', classes='title focused-settings-title')
         with VerticalScroll(classes='form'):
+            if self.guidance:
+                yield self.guidance
             if value.get('_voice_copy_notice'):
                 yield Static(value['_voice_copy_notice'], id='voice-copy-notice', classes='setting-help', markup=False)
             if not self.setting and not review:
@@ -3312,6 +3436,8 @@ class SettingsForm(Screen):
                            id='open-editor')
             with Horizontal(classes='action-buttons'):
                 yield Button('Cancel' if self.editing else 'Back', id='back')
+                if self.guidance:
+                    yield Button('Simple', id='switch-mode')
                 if not self.defaults_mode:
                     yield Button(cli_recipes.LABEL, id='settings-cli')
                 apply_label = 'Save defaults' if self.defaults_mode else 'Create and start sandbox'
@@ -3322,7 +3448,9 @@ class SettingsForm(Screen):
         yield Footer()
 
     def open_client_label(self, mode):
-        client = 'the browser editor' if mode == 'browser' else editor_settings.modes(self.primary)[mode]
+        client = editor_settings.modes(self.primary)[mode]
+        if client == 'Browser editor':
+            client = 'the browser editor'
         return 'Open ' + client + (' after applying' if self.editing else ' when ready')
 
     @on(Select.Changed, '#editor-mode')
@@ -3522,7 +3650,7 @@ class SettingsForm(Screen):
                 if name=='local':continue
                 info=saved_rows[name]['manifest'] if name in saved_rows else registry.manifest('provider',registry.resolve('provider',name))
                 self.provider_forms[name]=info
-                with Vertical(classes='setting'):
+                with Vertical(classes='setting plugin-setting'):
                     yield Checkbox(label,value=name in configured,id='source-'+name)
                     with Vertical(id='source-details-'+name, classes='provider-details') as details:
                         details.display = name in configured
@@ -3801,6 +3929,8 @@ class SettingsForm(Screen):
     def on_mount(self):
         if not live_ui_owner(self):
             return
+        if self.guidance:
+            self.call_after_refresh(self.guidance.activate)
         if self.setting == 'resources':
             self.resource_fields_changed()
         if self.native:
@@ -4419,6 +4549,9 @@ class SettingsForm(Screen):
                 return
             if action == 'back':
                 self.action_back()
+            elif action == 'switch-mode':
+                if self.guidance and not self._creation_check:
+                    self.guidance.switch()
             elif action == 'explain-approval':
                 self.app.push_screen(ApprovalHelp(editing=self.editing))
             elif action == 'explain-browser-vault' and active_ui_owner(self):
@@ -4428,6 +4561,9 @@ class SettingsForm(Screen):
                     return
                 for feedback in self.query('#form-error, #network-error, #web-config-error'):
                     feedback.update('')
+                if self.guidance and self.guidance.simple:
+                    self.guidance.advance()
+                    return
                 quick = self.quick_request()
                 if quick is not None:
                     self.apply_quick_request(*quick)
@@ -4460,6 +4596,8 @@ class SettingsForm(Screen):
                     self.app.push_screen(ApplySettingsReview(self.draft, draft, mode,
                         on_choice=lambda yes: self.submit(draft, key) if yes else None))
                 else:
+                    if self.guidance:
+                        self.guidance.apply_selection(draft)
                     self.review_creation(draft, key)
         except (OSError, ValueError) as error:
             if not active_ui_owner(self):
@@ -4544,6 +4682,9 @@ class SettingsForm(Screen):
             self.finish_creation_check()
 
     def on_screen_resume(self):
+        if self.guidance and self.guidance.resuming:
+            self.guidance.resuming = False
+            self.call_after_refresh(self.guidance.activate)
         self.finish_creation_check()
 
     def finish_creation_check(self):
@@ -4560,6 +4701,7 @@ class SettingsForm(Screen):
         feedback.remove_class('checking-creation')
         feedback.update(error or '')
         if error is not None:
+            self._creation_check = None
             self.call_after_refresh(feedback.scroll_visible, animate=False)
             return
         if not (conflicts.containers or conflicts.volumes or conflicts.networks):
@@ -4645,6 +4787,8 @@ class SettingsForm(Screen):
         self._creation_check = self._creation_result = None
         self.query_one('#apply', Button).disabled = False
         self.query_one('VerticalScroll.form').disabled = False
+        if self.guidance and self.guidance.previous():
+            return
         if self.has_class('settings-review'):
             selections = {key: self.draft[key] for key in ('ssh', 'repositories', '_ssh_key', '_ssh_key_file', '_ssh_key_duration',
                                                            'aws_access', 'connector_ids', 'connector_operations',
@@ -4893,6 +5037,10 @@ class Cockpit(App):
     NewSandbox #profile, NewSandbox #name, NewSandbox #profile-setting .profile-guide-row { max-width: 52; }
     NewSandbox #profile { margin: 1 0 0 0; }
     NewSandbox #sandbox-name-setting { margin: 0; }
+    NewSandbox.simple #sandbox-name-setting { margin-bottom: 1; }
+    GuidedSetup #guided-ports { margin: 0 1 0 0; }
+    #switch-mode, #setup-mode, #saved-setup { margin-left: 1; }
+    .simple #workspace-help { margin-top: 1; }
     NewSandbox #new-error { margin: 1 0; }
     .profile-guide-row Button { padding: 0 2; margin: 0 0 0 1; }
     .review-profile-row { margin: 0 0 1 0; }
@@ -5753,9 +5901,14 @@ class Cockpit(App):
             return None
 
         def create_sandbox(log):
-            if draft.get('mkdir'):
+            if draft.get('_new_workspace'):
+                creation_workspace.create(draft['workspace'], draft['_new_workspace'])
+                draft.pop('_new_workspace')
+            elif draft.get('mkdir') and not draft.get('_guided'):
                 Path(draft['workspace']).mkdir(parents=True, exist_ok=True)
-            self.service.create(draft, request.keys, log, cancellation=job.creation)
+            result = self.service.create(draft, request.keys, log, cancellation=job.creation)
+            if isinstance(result, str) and result:
+                draft['_choose_model'] = True
 
         def completed(finished):
             if finished.result == 'Complete':
@@ -5797,6 +5950,9 @@ class Cockpit(App):
         login = creating and draft.get('primary_auth') == 'login' and not uses_inference(agent) and mode != 'pi'
         providers = tuple(draft.get('_provider_credential_choices', {}))
         hosted = bool(draft.get('_hosted_changes'))
+        pending_model = creating and uses_inference(agent) and (draft.get('_choose_model')
+                        or (draft.get('_guided') and not draft.get('_local_selection')))
+        needs_model = providers or hosted or pending_model
         approval = options(draft.get('options'))
         approval_model = (approval['approval_model'] if creating and approval['approval'] in
                           ('automatic', 'assisted') else None)
@@ -5841,10 +5997,17 @@ class Cockpit(App):
             def finished(choice=None):
                 after_models(choice, launch=launch)
 
-            if len(providers) == 1 and not hosted:
+            if pending_model and draft.get('local_model_ports'):
+                self.push_screen(ModelDialog(name, 'local', plugin_label='Local · ' + draft['local_model_ports'],
+                                             approval_model=approval_model, offer_later=True), finished)
+            elif pending_model and hosted:
+                provider = next(iter(draft['_hosted_changes']))
+                self.push_screen(ModelDialog(name, provider, approval_model=approval_model, offer_later=True),
+                                 finished)
+            elif len(providers) == 1 and not hosted:
                 provider = providers[0]
                 self.push_screen(ModelDialog(name, provider, plugin_label=provider_label or provider,
-                                             optional=True, approval_model=approval_model, offer_later=True),
+                                             optional=not pending_model, approval_model=approval_model, offer_later=True),
                                  finished)
             else:
                 self.push_screen(ModelsScreen({'name': name, 'config': self.service.config(name)},
@@ -5854,7 +6017,7 @@ class Cockpit(App):
             if not ready:
                 job.notice = 'Finish setting up the SSH key in Settings → Connectors → SSH & Git.'
                 self.show_job(job)
-            elif providers or hosted:
+            elif needs_model:
                 choose_model()
             elif open_requested:
                 open_client()
@@ -5872,7 +6035,7 @@ class Cockpit(App):
                 after_ssh(result.returncode == 0)
 
             job.followup = ('Import SSH key', import_key)
-        elif providers or hosted:
+        elif needs_model:
             job.followup = (CHOOSE_MODEL, choose_model)
         elif open_requested:
             job.followup = ('Sign in' if login else 'Open editor' if mode != 'pi' else 'Open terminal', open_client)
@@ -5948,7 +6111,7 @@ class Cockpit(App):
 
     def action_new(self):
         if self.screen is self.screen_stack[0]:
-            self.push_screen(NewSandbox())
+            self.push_screen(NewSandbox(guided=True))
 
     def perform(self, action, *, record=None):
         if action == 'application-update-run':

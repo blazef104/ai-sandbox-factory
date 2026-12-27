@@ -206,7 +206,10 @@ class Creation:
 
     def run(self, service, draft, key, log):
         with operation_locks.sandbox(draft['name'], 'create'):
-            return self._run_reserved(service, draft, key, log)
+            self._run_reserved(service, draft, key, log)
+            if '_local_selection' in draft:
+                from . import local_chat
+                return local_chat.activate(service, draft, log)
 
     def _run_reserved(self, service, draft, key, log):
         name = draft['name']
