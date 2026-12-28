@@ -157,6 +157,7 @@ def check(output):
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.goto(url)
                     page.get_by_role('button', name='New sandbox', exact=True).click()
+                    page.get_by_role('button', name='Expert', exact=True).click()
                     page.get_by_label('Sandbox name', exact=True).fill(names[0])
                     page.get_by_label('Workspace folder', exact=True).fill(str(first))
                     page.get_by_label('Coding agent', exact=True).select_option('pi')
@@ -373,6 +374,7 @@ def check(output):
                     assert prompt_library.entries()[key] == selected_prompt
                     page.get_by_role('navigation', name='Main navigation').get_by_role('button', name='Sandboxes', exact=True).click()
                     page.get_by_role('button', name='New sandbox', exact=True).click()
+                    page.get_by_role('button', name='Expert', exact=True).click()
                     page.get_by_label('Sandbox name', exact=True).fill('disposable-draft')
                     page.get_by_role('button', name='Discard draft…', exact=True).click()
                     dialog = page.get_by_role('dialog')

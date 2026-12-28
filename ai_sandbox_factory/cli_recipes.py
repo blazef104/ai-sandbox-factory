@@ -234,6 +234,8 @@ def creation(draft, state_root, *, web_keys=None, optional_credentials=()):
                 'operations': copy.deepcopy(grants)}
     if draft.get('_curlie_list'):
         value['curlie_list'] = draft['_curlie_list']
+    if '_local_selection' in draft:
+        value['local_selection'] = copy.deepcopy(draft['_local_selection'])
     for prompt in value.get('credential_prompts', []):
         if tuple(prompt['path']) in optional_credentials:
             prompt['required'] = False

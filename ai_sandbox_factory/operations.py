@@ -235,6 +235,7 @@ class Service:
     """Subprocess argument lists only; keys are sent to the container over stdin."""
     def __init__(self, state):
         self.state = Path(state)
+        self._model_choices = {}
         self._request_feed = None
         self._request_feed_guard = Lock()
         self._closed = False
@@ -294,12 +295,50 @@ class Service:
                 raise ValueError(f'Sandbox {name} changed while reading its settings. Open CLI commands again.')
             return cli_recipes.saved(config, self.state, existing_names=existing_names, credential_status=status)
 
+    def needs_model_choice(self, row):
+        """Offer the picker for a connected catalogue without a saved default.
+
+        Selection and provider changes update edited. Start and creation times
+        distinguish restarts and same-name replacements. Never run a model
+        helper on every dashboard poll or contact the upstream provider here.
+        """
+        config = row['config']
+        name = row['name']
+        if row.get('dev') != 'running' or row.get('creation'):
+            self._model_choices.pop(name, None)
+            return False
+        revision = row.get('activity')
+        cached = self._model_choices.get(name)
+        if cached and cached[0] == revision:
+            return cached[1]
+        try:
+            catalogues = model_providers.chat_catalogues(config)
+            if not catalogues:
+                return False
+            # Expert can give Pi a local server for later discovery and
+            # open the editor offline. Simple explicitly defers some choices.
+            if (coding_agent(config) == 'pi' and all(item['kind'] == 'local' for item in catalogues)
+                    and not (self.state / name / 'activity' / 'choose-local-model').exists()):
+                return False
+            current = self.current_model(name)
+            pending = not (current['provider'] and current['model'])
+        except operation_locks.LockBusy:
+            return False
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            # A missing helper on an older image is not evidence of an empty
+            # selection. Keep the saved client available, including offline.
+            pending = False
+        self._model_choices[name] = (revision, pending)
+        return pending
+
     def inventory(self, *, recover_requests=True):
         result = subprocess.run(self.command('list', '--json'), capture_output=True, text=True, check=True)
         records = json.loads(result.stdout)
         for row in records:
             config = row.get('config', {})
             if config.get('engine') in ('podman', 'docker'):
+                if self.needs_model_choice(row):
+                    row['choose_model'] = True
                 row['settings_request'] = (self.request_status(config, self.state / row['name']) if recover_requests else
                                           self.request_status(config, self.state / row['name'], recover=False))
         with self._request_feed_guard:
@@ -980,7 +1019,7 @@ class Service:
         choices = draft.get('_provider_credential_choices', {})
         local_keys = draft.get('_local_model_keys', {})
         discover = not draft['open_editor'] and (draft.get('local_model_ports') or draft.get('model_providers'))
-        if not (keys or choices or local_keys or discover):
+        if not (keys or choices or local_keys or discover or '_local_selection' in draft):
             return
         with operation_locks.sandbox(name, 'configure providers for'):
             config = self.pi_config(name)
@@ -1002,6 +1041,9 @@ class Service:
                     raise ValueError(f'No model provider is enabled for {name}. Select a provider before requesting discovery.')
                 for row in selected:
                     refresh.setdefault(row['name'], None)
+            elif '_local_selection' in draft:
+                # The editor cannot select a model that hasn't been discovered yet.
+                refresh.setdefault('local', None)
             for provider, key in refresh.items():
                 try:
                     model_providers.configure(config, state, 'refresh', provider, key, log=log)

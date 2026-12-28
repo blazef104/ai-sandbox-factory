@@ -59,6 +59,7 @@ def check(output, key):
                     page.goto(url)
                     expect(page).to_have_title('AI Sandbox Factory')
                     page.get_by_role('button', name='New sandbox', exact=True).click()
+                    page.get_by_role('button', name='Expert', exact=True).click()
                     page.get_by_label('Sandbox name', exact=True).fill(name)
                     page.get_by_label('Coding agent', exact=True).select_option('pi')
                     page.get_by_label('Workspace folder', exact=True).fill(str(workspace))

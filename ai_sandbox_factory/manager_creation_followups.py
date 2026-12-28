@@ -24,9 +24,11 @@ def available(draft, config, state):
     actions = []
     if draft.get('_ssh_key') in ('import', 'generate'):
         actions.append('ssh-' + draft['_ssh_key'])
-    if draft.get('_provider_credential_choices') or draft.get('_hosted_changes'):
+    pending = draft.get('_choose_model') or (draft.get('_guided') and not draft.get('_local_selection')
+                                             and primary_workspace.uses_inference(primary_workspace.agent(config)))
+    if pending or draft.get('_provider_credential_choices') or draft.get('_hosted_changes'):
         actions.append('models')
-    if draft.get('open_editor'):
+    if draft.get('open_editor') and not pending:
         if (not primary_workspace.uses_inference(primary_workspace.agent(config)) and primary_workspace.auth(config) == 'login'
                 and editor_settings.load(state)['mode'] != 'pi'):
             actions.append('primary-login')

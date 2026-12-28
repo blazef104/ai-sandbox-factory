@@ -53,6 +53,21 @@ class Recipes(CliCase):
                 self.assertEqual(actual['options'], draft['options'])
                 self.assertEqual(actual['editor']['mode'], 'pi')
 
+    def test_reviewed_model_is_part_of_the_replayed_creation(self):
+        choice = {'id': 'second model', 'port': 8000}
+        draft = self.draft(local_model_ports='8000', model_providers={'local': {}},
+                           _local_selection=choice, allowlist='local-model.internal:8000')
+        recipe = cli_recipes.creation(draft, self.state)
+        actual, _ = self.replay(recipe)
+        self.assertEqual(actual['_local_selection'], choice)
+        self.assertEqual(actual['local_model_ports'], '8000')
+        invalid = json.loads(recipe.steps[0].stdin)
+        invalid['local_selection']['port'] = 8001
+        code, _, err = self.cli(*recipe.steps[0].argv, stdin=json.dumps(invalid))
+        self.assertNotEqual(code, 0)
+        self.assertIn('selected local server', err)
+        self.assertEqual(len(self.jobs), 1)
+
     def test_complex_creation_keeps_choices_and_prompts_before_job(self):
         draft = self.draft(allowlist='example.com:443\n',
             options=options({'goals': False, 'web_access': {'enabled': True, 'providers': {'brave': {}}}}),

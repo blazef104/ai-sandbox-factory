@@ -327,6 +327,7 @@ def check(cli, output):
         stack.callback(cleanup)
         stack.callback(run, 'web', 'stop')
         page.get_by_role('button', name='New sandbox', exact=True).click()
+        page.get_by_role('button', name='Expert', exact=True).click()
         page.get_by_label('Sandbox name', exact=True).fill(name)
         page.locator('[data-field="workspace"] input').fill(str(workspace))
         page.locator('[data-field="primary_agent"] select').select_option('hermes')

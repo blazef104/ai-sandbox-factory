@@ -101,6 +101,30 @@ function localProviders(ports) {
     endpoints.has(entry?.endpoint) && Object.hasOwn(providers, id) &&
     isDeepStrictEqual(providers[id], entry.generated)).map(([id]) => id);
 }
+function checkClientModel(r, model, local, plugin) {
+  const config = read(modelsPath);
+  const provider = config.providers?.[r.provider];
+  const entry = provider?.models?.find(row => row.id === r.model);
+  if (r.expectedEndpoint && (!entry || provider.baseUrl !== r.expectedEndpoint ||
+      (entry.baseUrl && entry.baseUrl !== r.expectedEndpoint))) {
+    rejectSelection('The local model route changed. Refresh the catalogue and choose the model again.');
+  }
+  if (!r.opencode) return;
+  const endpoints = read('/opt/pi-security/config/opencode.json').endpoints || {};
+  if (!provider?.baseUrl?.startsWith('http://127.0.0.1:19431/r/') ||
+      !Object.hasOwn(endpoints, provider.baseUrl) || r.provider.includes('/')) {
+    rejectSelection('OpenCode cannot use this endpoint. Choose a provider with a supported chat connection.');
+  }
+  if (entry) return;
+  if (local || plugin) {
+    rejectSelection('OpenCode needs this model in the provider catalogue. Refresh the provider and try again.');
+  }
+  // Pi knows its built-in hosted catalogue. OpenCode reads only models.json
+  // and otherwise silently picks the first model of an unrelated provider.
+  provider.models ||= [];
+  provider.models.push(safeModel(model));
+  write(modelsPath, config);
+}
 async function main(r, variants) {
   if (r.action === 'status') return {providers: ids.map(status)};
   if (r.action === 'current-selection') {
@@ -187,6 +211,7 @@ async function main(r, variants) {
         rejectSelection('The default chat model changed after review. Review its current value before selecting another model.');
       }
     }
+    if (r.expectedEndpoint || r.opencode) checkClientModel(r, model, local, plugin);
     if (!plugin && !local && id === 'azure' && r.deployment) {
       if (/[,=\r\n]/.test(r.deployment)) throw Error('Invalid Azure deployment name.');
       await AuthStorage.create(authPath).modify(id, async current => {

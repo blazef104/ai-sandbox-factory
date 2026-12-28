@@ -1607,6 +1607,85 @@
 :where(.lifecycle-detail input) {
 	width: min(100%, 36rem);
 }
+.delete-review {
+	max-width: 42rem;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+	container-type: inline-size;
+}
+.delete-review h1 {
+	font-size: 24px;
+}
+.delete-review .review-actions {
+	align-items: end;
+	border-bottom: 0;
+	padding: 8px 0 16px;
+}
+.delete-review .review-actions > button {
+	flex-shrink: 0;
+}
+.delete-review .field {
+	margin: 0 0 0 auto;
+	width: min(100%, 22rem);
+	min-width: 0;
+}
+.delete-review label {
+	font-weight: 400;
+}
+.delete-review input {
+	width: 100%;
+}
+.delete-review .error {
+	scroll-margin-top: 12rem;
+	margin-bottom: 16px;
+}
+.delete-summary {
+	background: var(--brand-charcoal);
+	border: var(--brand-border);
+	border-radius: 8px;
+	padding: var(--panel-padding);
+}
+.delete-summary h2 {
+	font-size: 15px;
+	margin: 0 0 4px;
+}
+.delete-summary p {
+	color: var(--brand-text-soft);
+	margin: 0;
+}
+.delete-summary h2:not(:first-child) {
+	margin-top: 16px;
+}
+.delete-summary details {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid var(--brand-panel-quiet);
+}
+.delete-summary summary {
+	gap: 6px;
+	font-weight: 600;
+}
+.delete-summary .lifecycle-containers {
+	margin: 12px 0 0;
+	gap: 8px;
+}
+.delete-summary .lifecycle-containers li {
+	gap: 4px 12px;
+}
+@container (max-width: 525px) {
+	.delete-review .review-actions {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+	.delete-review .field {
+		width: 100%;
+		grid-column: 1 / -1;
+		grid-row: 1;
+	}
+	.delete-review .danger {
+		justify-self: end;
+	}
+}
 :where(.lifecycle-actions > span) {
 	flex: 1;
 	line-height: 1.5;

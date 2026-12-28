@@ -89,9 +89,11 @@ def version_path(cache, revision):
     return cache / 'curlie' / (revision + '.zip')
 
 
-def read(cache, revision, names):
+def read(cache, revision, names, *, preview=False):
     try:
         path = version_path(cache, revision)
+        if preview and not path.exists():
+            path = BUNDLED  # The manifest check below still requires an exact revision.
         if not path.exists():
             bundled = bundled_metadata()
             if bundled and revision == bundled['revision']:

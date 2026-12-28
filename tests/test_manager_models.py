@@ -57,6 +57,41 @@ class Models(unittest.TestCase):
         with patch.object(manager_lifecycle, 'launch', side_effect=launch):
             return self.app.model_apply('example', body, 'session')
 
+    def test_picker_uses_saved_default_for_hosted_and_managed_catalogues(self):
+        route = {'origin': 'https://provider.invalid', 'auth': {'type': 'bearer'},
+                 'basePath': '/v1', 'operations': [{'method': 'GET', 'path': '/v1/models'},
+                                                   {'method': 'POST', 'path': '/v1/chat/completions'}]}
+        plugin = {'name': 'synthetic', 'manifest': {'inference': route}}
+        for agent in ('pi', 'hermes', 'opencode'):
+            for source in ({'hosted_connections': {'huggingface': {}}}, {'model_providers': [plugin]}):
+                with self.subTest(agent=agent, source=source):
+                    config = {'primary_agent': agent, **source}
+                    row = {'name': 'example', 'config': config, 'dev': 'running',
+                           'activity': {'created': secrets.token_hex(16)}}
+                    check = self.app.service.needs_model_choice
+                    self.current = {'provider': '', 'model': ''}
+                    self.current_read.reset_mock()
+                    self.assertTrue(check(row))
+                    self.assertTrue(check(row))
+                    self.current_read.assert_called_once()
+                    self.current = {'provider': model_providers.chat_catalogues(config)[0]['provider'], 'model': 'chat'}
+                    row['activity'] = {**row['activity'], 'edited': 'changed'}
+                    self.assertFalse(check(row))
+                    self.assertEqual(self.current_read.call_count, 2)
+                    self.assertFalse(check({**row, 'dev': 'stopped'}))
+
+    def test_picker_preserves_offline_and_self_managed_clients(self):
+        check = self.app.service.needs_model_choice
+        for config in ({}, {'primary_agent': 'codex', 'hosted_connections': {'huggingface': {}}},
+                       {'model_providers': [{'name': 'custom', 'manifest': {}}]},
+                       {'local_model_ports': '18080'}):
+            self.assertFalse(check({'name': 'example', 'config': config, 'dev': 'running'}))
+        self.current_read.assert_not_called()
+        self.current = {'provider': '', 'model': ''}
+        (self.state / 'activity').mkdir(exist_ok=True)
+        (self.state / 'activity' / 'choose-local-model').touch()
+        self.assertTrue(check({'name': 'example', 'config': {'local_model_ports': '18080'}, 'dev': 'running'}))
+
     def test_metadata_projects_connections_without_keys_or_incidental_runtime_calls(self):
         with patch.object(operations.Service, 'hosted_request', side_effect=AssertionError('metadata started a runtime request')):
             result = self.app.model_metadata('example')

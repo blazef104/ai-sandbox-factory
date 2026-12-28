@@ -158,42 +158,55 @@ class TUILayoutTests(unittest.TestCase):
                 await self.ready(app, pilot)
                 await pilot.press('f2')
                 await pilot.pause()
-                field = app.screen.query_one('#workspace', Input)
-                browse = app.screen.query_one('#browse', Button)
-                checkbox = app.screen.query_one('#mkdir', Checkbox)
-                check_checkbox_alignment(app.screen)
-                self.assertEqual(browse.region.y, field.region.y)
-                self.assertEqual(browse.region.height, field.region.height)
-                self.assertEqual(field.region.height, 1)
-                self.assertEqual(checkbox.region.y, field.region.bottom + 1)
-                self.assertEqual(checkbox.region.x, field.region.x)
-                self.assertEqual(checkbox.region.x, app.screen.query_one('#name').region.x)
-                agent = app.screen.query_one('#primary-agent', Select)
-                profile = app.screen.query_one('#profile', Select)
-                form = app.screen.query_one('.form')
-                self.assertGreaterEqual(profile.region.y, agent.region.bottom)
-                self.assertEqual(agent.region.x, profile.region.x)
-                self.assertEqual(profile.region.x, field.region.x)
-                self.assertLess(agent.region.width, field.region.width)
-                self.assertLess(profile.region.width, field.region.width)
-                self.assertLessEqual(app.screen.query_one('#name').region.bottom, form.content_region.bottom)
-                if size[0] > 80:
-                    self.assertLess(form.region.width, size[0])
-                    if wide_form_width is not None:
-                        self.assertEqual(form.region.width, wide_form_width)
-                    wide_form_width = form.region.width
-                primary = app.screen.query_one('#continue', Button)
-                actions = app.screen.query_one('.wizard-actions')
-                self.assertEqual(actions.region.right, form.region.right)
-                self.assertEqual(primary.region.right, actions.content_region.right)
-                self.assertEqual(primary.region.height, 1)
-                self.assertLess(primary.region.bottom, app.screen.query_one('Footer').region.y)
-                app.screen.query_one('#name', Input).focus()
-                await pilot.pause()
-                self.assertLessEqual(app.screen.query_one('#name').region.bottom,
-                                     app.screen.query_one('.wizard-actions').region.y)
+                for expert in (False, True):
+                    if expert:
+                        await pilot.click('#setup-mode')
+                        await pilot.pause()
+                    with self.subTest(size=size, expert=expert):
+                        wide_form_width = await self.check_workspace_layout(
+                            app, pilot, size, expert, wide_form_width)
                 await pilot.press('escape')
                 await pilot.press('q')
+
+    async def check_workspace_layout(self, app, pilot, size, expert, wide_form_width):
+        field = app.screen.query_one('#workspace', Input)
+        browse = app.screen.query_one('#browse', Button)
+        checkbox = app.screen.query_one('#mkdir', Checkbox)
+        check_checkbox_alignment(app.screen)
+        self.assertEqual(browse.region.y, field.region.y)
+        self.assertEqual(browse.region.height, field.region.height)
+        self.assertEqual(field.region.height, 1)
+        self.assertEqual(checkbox.region.y, field.region.bottom + 1)
+        self.assertEqual(checkbox.region.x, field.region.x)
+        self.assertEqual(checkbox.region.x, app.screen.query_one('#name').region.x)
+        agent = app.screen.query_one('#primary-agent', Select)
+        form = app.screen.query_one('.form')
+        self.assertLess(agent.region.width, field.region.width)
+        self.assertEqual(agent.region.x, field.region.x)
+        self.assertEqual(app.screen.query_one('#profile-setting').display, expert)
+        if expert:
+            profile = app.screen.query_one('#profile', Select)
+            self.assertGreaterEqual(profile.region.y, agent.region.bottom)
+            self.assertEqual(agent.region.x, profile.region.x)
+            self.assertEqual(profile.region.x, field.region.x)
+            self.assertLess(profile.region.width, field.region.width)
+        self.assertLessEqual(app.screen.query_one('#name').region.bottom, form.content_region.bottom)
+        if size[0] > 80:
+            self.assertLess(form.region.width, size[0])
+            if wide_form_width is not None:
+                self.assertEqual(form.region.width, wide_form_width)
+            wide_form_width = form.region.width
+        primary = app.screen.query_one('#continue', Button)
+        actions = app.screen.query_one('.wizard-actions')
+        self.assertEqual(actions.region.right, form.region.right)
+        self.assertEqual(primary.region.right, actions.content_region.right)
+        self.assertEqual(primary.region.height, 1)
+        self.assertLess(primary.region.bottom, app.screen.query_one('Footer').region.y)
+        app.screen.query_one('#name', Input).focus()
+        await pilot.pause()
+        self.assertLessEqual(app.screen.query_one('#name').region.bottom,
+                             app.screen.query_one('.wizard-actions').region.y)
+        return wide_form_width
 
     async def test_profile_and_provider_dropdowns_open_from_a_single_row(self):
         from ai_sandbox_factory.models_ui import ProviderDialog

@@ -149,6 +149,9 @@ def controls(draft, provider_records, *, form_values=None):
             continue
         form, row = _plugin_form(name, selected, provider_records)
         manifest = row['manifest']
+        agent = primary_workspace.agent(draft)
+        if agent in ('hermes', 'opencode'):
+            form['compatible'] = bool(sandbox.chat_protocol(agent, manifest.get('inference') or {}))
         if any(spec['type'] == 'secret' for spec in manifest.get('settings', {}).values()):
             binding = provider_credentials.scope(name, manifest.get('inference'))
             for item in _choice_fields(binding):

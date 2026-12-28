@@ -64,6 +64,7 @@ def check(output, image):
             page.goto(url)
             button=lambda label: page.get_by_role('button',name=label,exact=True)
             button('New sandbox').click()
+            button('Expert').click()
             page.get_by_label('Sandbox name',exact=True).fill(name)
             page.get_by_label('Workspace folder',exact=True).fill(str(workspace))
             page.get_by_role('button', name='Continue to settings', exact=True).click()

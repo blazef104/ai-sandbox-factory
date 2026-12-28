@@ -93,6 +93,7 @@ def check(output):
                     assert job['status'] == 'succeeded', job.get('error')
                     return json.loads((state/name/'config.json').read_text())
                 button('New sandbox').click()
+                button('Expert').click()
                 agent = page.get_by_label('Coding agent',exact=True)
                 agent.select_option('codex')
                 expect(category('primary-approvals').get_by_label(settings_catalog.CONTROL_LABELS['native_approval'],exact=True)).to_be_enabled()

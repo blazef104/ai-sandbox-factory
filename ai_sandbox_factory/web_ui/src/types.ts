@@ -49,6 +49,7 @@ export interface Field {
 	visible_when?: Record<string, string>;
 }
 export interface Control {
+	compatible?: boolean;
 	id: string;
 	label: string;
 	category: string;
@@ -88,6 +89,7 @@ export interface Sandbox {
 	name: string;
 	instance?: string;
 	default_client?: "pi" | "browser";
+	choose_model?: boolean;
 	client_error?: string;
 	client_busy?: boolean;
 	workspace: string;

@@ -117,6 +117,7 @@ def check(output):
                 stub_application_update(page)
                 page.goto(url)
                 page.get_by_role('button', name='New sandbox', exact=True).click()
+                page.get_by_role('button', name='Expert', exact=True).click()
                 page.get_by_label('Sandbox name', exact=True).fill(name + '-draft')
                 page.get_by_role('combobox', name='Coding agent', exact=True).select_option('pi')
                 page.get_by_role('button', name='Browse for Workspace folder', exact=True).click()

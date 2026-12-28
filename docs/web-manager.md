@@ -98,7 +98,15 @@ manager does not create example sandboxes or seed fictitious running containers.
 
 ## Create and copy
 
-1. Choose **New sandbox**. Give it a name, pick a coding agent and enter or
+Choose **New sandbox** for [Simple setup](usage.md#simple-setup).
+The four steps are **Workspace → Model → Access → Review**. Agents with their
+own accounts show **Sign-in** in place of Model. Use **Change** on Review to
+edit a choice and return. **All settings** shows the full configuration.
+
+For workstation defaults, additional folders, multiple providers or custom
+rules, choose **Expert** before editing.
+
+1. Give the sandbox a name, pick a coding agent and enter or
    browse for your workspace folder. If the folder is new, turn on **Create the
    workspace folder if it does not exist** below the path.
 2. Choose **Continue to settings**. Keep your defaults or change the editor,

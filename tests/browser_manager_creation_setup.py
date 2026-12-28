@@ -425,6 +425,7 @@ def check(output, *, followups_only=False):
             nav = page.get_by_role('navigation', name='Main navigation')
             if followups_only:
                 button('New sandbox').click()
+                button('Expert').click()
                 choose_hosted(panel('models'))
                 editor = panel('editor-settings')
                 editor.get_by_label('Require a password',exact=True).check()
@@ -461,6 +462,7 @@ def check(output, *, followups_only=False):
                 button('Jobs', nav).click()
             else:
                 button('New sandbox').click()
+                button('Expert').click()
                 panel('folders')
                 first = root / 'project folder created only after review' / 'project'
                 edit(names[0], first)

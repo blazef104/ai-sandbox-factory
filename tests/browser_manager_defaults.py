@@ -305,6 +305,7 @@ def check(output):
                 assert store.get('drafts', original) == original_record
                 nav.get_by_role('button', name='Sandboxes', exact=True).click()
                 button('New sandbox').click()
+                button('Expert').click()
                 expand_creation_sections(page)
                 expect(page.get_by_label('Memory limit', exact=True)).to_have_value('16g')
                 check_private()

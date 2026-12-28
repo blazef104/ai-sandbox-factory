@@ -4,40 +4,15 @@ import secrets
 import sys
 import time
 
-from . import hosted_models, manager_jobs, manager_lifecycle, operation_locks, primary_workspace, provider_credentials, settings_plan
+from . import hosted_models, manager_jobs, manager_lifecycle, operation_locks, settings_plan
 from .manager_store import identifier, sandbox_instance
+from .model_providers import sources
 from .sandbox_options import options
 
 CHOICE_FIELDS = frozenset(('source', 'provider', 'model', 'deployment', 'profile_id'))
 MODEL_FIELDS = ('id', 'provider', 'name', 'api', 'contextWindow', 'maxTokens', 'reasoning', 'input')
 ACTIONS = {'select': 'Select default chat model', 'approval': 'Select approval model',
            'refresh': 'Refresh model catalogue', 'test': 'Test hosted model', 'configure': 'Configure custom adapter'}
-
-
-def sources(config):
-    if not primary_workspace.uses_inference(primary_workspace.agent(config)):
-        raise ValueError('Factory model selection applies to Pi sandboxes. Use the selected coding agent’s model controls for this sandbox.')
-    result = []
-    if config.get('local_model_ports'):
-        result.append({'id': 'local', 'kind': 'local', 'provider': '', 'label': 'Host-local servers',
-                       'ports': config['local_model_ports']})
-    for name, value in config.get('hosted_connections', {}).items():
-        if name in hosted_models.PROVIDERS:
-            try:
-                public = hosted_models.connection({'provider': name, **{key: value[key] for key in ('endpoint', 'region', 'method') if key in value}})
-            except ValueError as error:
-                raise ValueError(f'Cannot describe the saved {hosted_models.PROVIDERS[name]} connection: {error}. Correct that connection in Model Providers.') from error
-            result.append({'id': 'hosted:' + name, 'kind': 'hosted', 'provider': name, 'label': hosted_models.PROVIDERS[name],
-                           **public})
-    for row in config.get('model_providers', []):
-        name = row['name']
-        if name != 'local' and provider_credentials.scope(name, row.get('manifest', {}).get('inference')):
-            result.append({'id': 'plugin:' + name, 'kind': 'plugin', 'provider': name,
-                           'label': row.get('manifest', {}).get('name') or name})
-        elif name != 'local' and not row.get('manifest', {}).get('inference'):
-            result.append({'id': 'plugin:' + name, 'kind': 'adapter', 'provider': name,
-                           'label': row.get('manifest', {}).get('name') or name})
-    return result
 
 
 def source_choice(config, key):

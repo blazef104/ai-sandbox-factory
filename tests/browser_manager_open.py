@@ -35,6 +35,7 @@ def check(output):
         container = {'Id': 'synthetic-container', 'State': {'Running': True}}
         with ExitStack() as cleanup:
             cleanup.enter_context(patch.dict(os.environ, XDG_CONFIG_HOME=str(fixture.root / 'host-config'), SANDBOX_REGISTRY_DIR=str(fixture.root / 'registry')))
+            cleanup.enter_context(patch('ai_sandbox_factory.host_platform.setup_issues', return_value=[]))
             cleanup.enter_context(patch.object(fixture.app.service, 'inventory', autospec=True, return_value=[{
                 'name': 'example', 'workspace': fixture.config['workspace'], 'profile': 'base', 'config': fixture.config,
                 'dev': 'running', 'settings_request': {}}]))
@@ -118,6 +119,9 @@ def check(output):
                                 route.fulfill(response=response)
                             except PlaywrightError as error:
                                 assert any(word in str(error).lower() for word in ('closed', 'invalid interception', 'invalidinterception', 'already handled', 'canceled', 'cancelled')), str(error)
+                        # Pairing itself requests inventory. Finish that render before
+                        # attributing the next response to an explicit refresh.
+                        expect(open_button()).to_be_enabled()
                         # A real lifecycle owner is ordinary progress, not a client error.
                         with manager_lifecycle.operation_locks.sandbox('example', 'hold the native fixture operation for'):
                             with page.expect_response(lambda r: r.url.endswith('/api/inventory')) as busy:
@@ -133,18 +137,18 @@ def check(output):
                         expect(open_button()).to_be_enabled()
 
                         # A dismissed polling error stays hidden until a new user attempt.
-                        page.route('**/api/inventory', lambda route: route.fulfill(status=503, json={'error':'Synthetic inventory failure'}))
+                        page.route('**/api/inventory*', lambda route: route.fulfill(status=503, json={'error':'Synthetic inventory failure'}))
                         with page.expect_response(lambda r: r.url.endswith('/api/inventory')):
                             page.get_by_role('button', name='Refresh', exact=True).click()
                         expect(page.get_by_role('alert')).to_contain_text('Synthetic inventory failure')
                         page.get_by_role('button', name='Dismiss inventory error', exact=True).click()
-                        with page.expect_response(lambda r: r.url.endswith('/api/inventory'), timeout=15000):
+                        with page.expect_response(lambda r: r.url.endswith('/api/inventory?poll=1'), timeout=15000):
                             pass
                         expect(page.get_by_role('alert')).to_have_count(0)
                         with page.expect_response(lambda r: r.url.endswith('/api/inventory')):
                             page.get_by_role('button', name='Refresh', exact=True).click()
                         expect(page.get_by_role('alert')).to_contain_text('Synthetic inventory failure')
-                        page.unroute('**/api/inventory')
+                        page.unroute('**/api/inventory*')
                         refresh_instance()
 
                         page.evaluate('() => { window.fixtureOpen = window.open; window.open = () => null; }')
@@ -402,6 +406,10 @@ def check(output):
                                 page.get_by_role('button', name='Refresh', exact=True).click()
                             assert len(launches) == before, 'Polling retried the finished operation'
                             error_geometry()
+                            if failed_status == 'failed':
+                                page.reload()
+                                expect(open_button()).to_be_visible()
+                                assert len(launches) == before, 'Reload repeated a failed Open'
                             outcome['status'] = 'succeeded'
                             popup = start()
                             proof(popup)

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from . import (cli_lifecycle, creation, creation_defaults, editor_settings, folders, manager_jobs, manager_lifecycle,
                operations, operation_locks, primary_workspace, prompt_controls, registry, sandbox, settings_catalog, web_access)
-from . import voice_output
+from . import gpu_access, local_chat, simple_setup, voice_output
 from . import manager_creation_choices as creation_choices, manager_creation_import as archive_import
 from . import creation_workspace, manager_creation_setup as setup
 from .manager_store import atomic_json, identifier, sandbox_instance
@@ -23,7 +23,8 @@ NAMESPACE = '@creation'
 TEXT_FIELDS = frozenset(('name', 'workspace', 'profile', 'primary_agent', 'primary_auth', 'network',
                         'memory', 'engine', 'image_source', 'editor', 'local_model_ports', 'working_directory',
                         'source', 'source_instance', 'source_revision', 'env_file', 'pi_config', *prompt_controls.FIELDS))
-BOOL_FIELDS = frozenset(('browser','allow_uploads','mkdir','open_editor'))
+GUIDED_FIELDS = frozenset(('simple_source', 'saved_ports', 'local_chat_model', 'local_chat_port'))
+BOOL_FIELDS = frozenset(('browser','allow_uploads','mkdir','open_editor','simple','guided'))
 REVIEW_OPTIONS = {
     'approval-settings': {'approval_model': 'Reviewer model'},
     'network-settings': {'codex_web_search': 'Codex Web Search', 'claude_web_search': 'Claude Web Search', 'agy_web_search': 'Antigravity Web Search'},
@@ -43,7 +44,7 @@ def receipt_text(receipt):
 
 
 def safe_values(value):
-    if not isinstance(value, dict) or set(value) - (TEXT_FIELDS | BOOL_FIELDS | {'extra_folders', 'defaults_receipt', 'archive_path', 'archive_request', 'import_id'}):
+    if not isinstance(value, dict) or set(value) - (TEXT_FIELDS | GUIDED_FIELDS | BOOL_FIELDS | {'extra_folders', 'defaults_receipt', 'archive_path', 'archive_request', 'import_id'}):
         raise ValueError('Creation drafts accept only the displayed non-credential sandbox fields. Enter credentials through their dedicated setup controls.')
     if 'archive_path' in value or 'archive_request' in value:
         if not isinstance(value.get('archive_path'), str):
@@ -53,6 +54,10 @@ def safe_values(value):
         identifier(value.get('import_id'))
         if value.get('defaults_receipt') or any(value.get(key) for key in ('source', 'source_instance', 'source_revision')):
             raise ValueError('Choose one creation source for this settings import.')
+    if value.get('simple') and not value.get('guided'):
+        raise ValueError('Start Simple setup with its own defaults or continue editing in Expert.')
+    if value.get('guided') and (value.get('source') or value.get('import_id')):
+        raise ValueError('Open copied or imported settings in Expert to review the full configuration.')
     result = copy.deepcopy(value)
     for key, item in value.items():
         if key == 'defaults_receipt':
@@ -67,7 +72,7 @@ def safe_values(value):
                 raise ValueError('Use the workstation defaults receipt supplied for this New sandbox form.')
         if key == 'extra_folders':
             result[key] = folders.draft_rows(item)
-        if (key in TEXT_FIELDS and not isinstance(item, str)) or (key in BOOL_FIELDS and type(item) is not bool):
+        if (key in TEXT_FIELDS | GUIDED_FIELDS and not isinstance(item, str)) or (key in BOOL_FIELDS and type(item) is not bool):
             raise ValueError(f'Creation field {key!r} must be {"text" if key in TEXT_FIELDS else "true or false"}. Keep the draft and correct that field.')
     return result
 
@@ -110,7 +115,9 @@ def _connector_manifests(config, state):
             for name in config.get('connector_ids', [])}
 
 
-def _controls(values, baseline, *, source_has_keys=(), form_values=None):
+def _controls(values, baseline, *, source_has_keys=(), form_values=None, gpu_inventory=None):
+    if values.get('guided'):
+        baseline = simple_setup.defaults()
     agent = primary_workspace.agent(values)
     profile = sandbox.load_profile(values['profile'])
     if values.get('source'):
@@ -126,7 +133,7 @@ def _controls(values, baseline, *, source_has_keys=(), form_values=None):
     draft['local_model_ports'] = values.get('local_model_ports', draft.get('local_model_ports')) or None
     draft['editor'] = {**draft.get('editor', {}), 'mode': values.get('editor', 'browser')}
     records = baseline.get('model_providers', [])
-    return creation_choices.controls(draft, profile) + setup.controls(
+    return creation_choices.controls(draft, profile, gpu_inventory=gpu_inventory) + setup.controls(
         draft, records if isinstance(records, list) else [], form_values=form_values)
 
 
@@ -160,7 +167,17 @@ def metadata(application):
     defaults = snapshot['values']
     values = project({**defaults, 'name': '', 'workspace': '', 'primary_agent': 'pi', 'primary_auth': 'login'})
     values['defaults_receipt'] = receipt_text(snapshot['receipt'])
-    return {**form_choices(application), 'values': values, 'controls': _controls(values, defaults), 'prompt': prompt_controls.describe(defaults.get('system_prompt'))}
+    clean = simple_setup.defaults()
+    simple = {**project(clean), 'guided': True, 'simple': True, 'simple_source': 'local',
+              'defaults_receipt': values['defaults_receipt'], 'mkdir': True}
+    # Both modes describe the same host, but can have different GPU grants.
+    devices = gpu_access.inventory()
+    return {**form_choices(application), 'values': values, 'controls': _controls(values, defaults, gpu_inventory=devices),
+            'prompt': prompt_controls.describe(defaults.get('system_prompt')),
+            'simple': {'values': simple, 'controls': _controls(simple, clean, gpu_inventory=devices),
+                       'prompt': prompt_controls.describe(clean.get('system_prompt')),
+                       'workspace_root': simple_setup.workspace_root(), 'presets': simple_setup.presets(),
+                       'saved': simple_setup.saved(application.store.root)}}
 
 
 def template(application, name):
@@ -251,6 +268,8 @@ def compile_draft(application, values, sections=(), entered=None, *, for_cleanup
     if not SANDBOX_NAME.fullmatch(name):
         raise ValueError(SANDBOX_NAME_ERROR)
     workspace, pending = creation_workspace.requested(values.get('workspace'), mkdir=values.get('mkdir', False))
+    if values.get('simple') and values.get('mkdir') and not pending:
+        raise ValueError(f'{workspace} already exists. Confirm use of the existing folder or choose a new path.')
     values['workspace'] = workspace
     source = values.get('source', '')
     if primary_workspace.agent(values) in ('hermes', 'opencode'):
@@ -279,11 +298,12 @@ def compile_draft(application, values, sections=(), entered=None, *, for_cleanup
             draft['_reuse_instance'] = instance
             draft['_reuse_state_revision'] = values['source_revision']
     else:
-        snapshot = (creation_defaults.snapshot(search_status=True, include_search_keys=False) if for_cleanup else
+        snapshot = (creation_defaults.snapshot() if values.get('guided') else
+                    creation_defaults.snapshot(search_status=True, include_search_keys=False) if for_cleanup else
                     creation_defaults.snapshot(include_search_keys=primary_workspace.agent(values) in ('pi', 'hermes')))
         if values.get('defaults_receipt') != receipt_text(snapshot['receipt']):
             raise creation_defaults.DefaultsChanged('Workstation defaults changed or this draft predates defaults receipts. Copy the saved edits into a new draft to review them with current defaults.')
-        defaults = snapshot['values']
+        defaults = simple_setup.defaults() if values.get('guided') else snapshot['values']
         original_providers = defaults['options']['web_access']['providers']
         keys = private_keys(snapshot.get('keys', {}))
         initial = {key: item for key, item in values.items()
@@ -383,6 +403,15 @@ def compile_draft(application, values, sections=(), entered=None, *, for_cleanup
     draft['model_providers'] = providers
     if draft.get('local_model_ports') and primary_workspace.uses_inference(primary_workspace.agent(draft)):
         draft['model_providers'] = {**providers, 'local': {}}
+    if primary_workspace.uses_inference(primary_workspace.agent(draft)) and (
+            values.get('local_chat_model') or values.get('local_chat_port')):
+        port = values.get('local_chat_port', '')
+        draft['_local_selection'] = local_chat.selection(
+            {'port': int(port) if re.fullmatch('[0-9]{1,5}', port) else None, 'id': values.get('local_chat_model')},
+            draft.get('local_model_ports'))
+    if values.get('simple'):
+        draft['_guided'] = True
+        simple_setup.validate(draft, values.get('simple_source'))
     if draft['network'] == 'allowlist':
         from . import voice_input
         rules = sandbox.parse_rules(voice_input.allowlist(draft, draft.get('allowlist', '')))
@@ -603,6 +632,7 @@ def _record_review(application, row, session, draft, profile, keys, inputs, supp
         groups[0]['rows'].extend([{'label': 'Settings ZIP', 'value': archive['label']},
                                   {'label': 'Verified SHA-256', 'value': archive['sha256']}])
     return {'id': key, 'name': draft['name'], 'groups': groups,
+        **({'simple': simple_setup.review(draft)} if draft.get('_guided') else {}),
         'notes': ['Your files stay in the workspace folder. The sandbox stores its settings and conversations separately.',
                   'Setup may download or build software. You can close this tab and check progress in Jobs.',
                   'If the name is already in use, setup stops without overwriting anything.']}
@@ -831,8 +861,10 @@ def _execute(root, key, fd, envelope):
                 archive_import.save_connector_tokens(store, key, draft, bound.connector_tokens, steps, controller)
             # Web creation only offers Open as a follow-up. No client runs here
             # to discover providers, so finish discovery before reporting success.
-            application.service.create({**draft, 'open_editor': False}, keys or None,
+            result = application.service.create({**draft, 'open_editor': False}, keys or None,
                 lambda line: print(manager_lifecycle.diagnostic(line), flush=True), cancellation=controller)
+            if isinstance(result, str) and result:
+                draft['_choose_model'] = True
             confirmed = True
             done.set()
             if watcher:
@@ -847,7 +879,8 @@ def _execute(root, key, fd, envelope):
                 if step['status'] == 'running':
                     step['status'] = 'completed'
             followups = {}
-            if draft.get('open_editor') or draft.get('_ssh_key') or draft.get('_hosted_changes') or draft.get('_provider_credential_choices'):
+            if (draft.get('open_editor') or draft.get('_ssh_key') or draft.get('_hosted_changes')
+                    or draft.get('_provider_credential_choices') or draft.get('_guided') or draft.get('_choose_model')):
                 from . import manager_creation_followups
                 followups = manager_creation_followups.available(draft, application.service.config(job['name']), state)
             with store.locked():

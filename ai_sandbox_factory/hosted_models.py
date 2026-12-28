@@ -79,6 +79,8 @@ def request(config, action, **values):
     info = sandbox.inspect(config, dev)
     if not info or not info.get('State', {}).get('Running'):
         raise ValueError('Start the sandbox before configuring models.')
+    if action == 'select' and config.get('primary_agent') == 'opencode':
+        values['opencode'] = True
     script = Path(__file__).with_name('providers').joinpath('hosted-models.mjs').read_text()
     try:
         result = subprocess.run([config['engine'], 'exec', '-i', dev,

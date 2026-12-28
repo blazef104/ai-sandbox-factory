@@ -581,7 +581,9 @@ export function App() {
 					</div>
 				) : null}
 				{Object.entries(sandboxOpen.openings)
-					.filter(([, opening]) => opening.error)
+					.filter(
+						([, opening]) => opening.error && lifecycle?.action !== "delete",
+					)
 					.map(([name, opening]) => (
 						<section
 							className="opening-status"
@@ -1118,12 +1120,21 @@ export function App() {
 																			sandboxOpen.openings[row.name]?.busy ||
 																			row.client_busy
 																		}
-																		onClick={() => sandboxOpen.openDefault(row)}
+																		onClick={() =>
+																			row.choose_model
+																				? void openModels(
+																						row.name,
+																						row.instance,
+																					)
+																				: sandboxOpen.openDefault(row)
+																		}
 																		data-open-sandbox={row.name}
 																	>
 																		{sandboxOpen.openings[row.name]?.busy
 																			? "Opening…"
-																			: "Open"}
+																			: row.choose_model
+																				? "Choose a model"
+																				: "Open"}
 																	</button>
 																	<button
 																		type="button"
@@ -1147,6 +1158,17 @@ export function App() {
 																	<ActionMenu
 																		name={row.name}
 																		actions={[
+																			...(row.choose_model &&
+																			row.agent !== "hermes"
+																				? [
+																						{
+																							label:
+																								"Open without choosing a model",
+																							onSelect: () =>
+																								sandboxOpen.openDefault(row),
+																						},
+																					]
+																				: []),
 																			{
 																				label: "Troubleshooting",
 																				onSelect: () => {
@@ -1228,6 +1250,7 @@ export function App() {
 																					]
 																				: []),
 																			...(row.agent === "pi" ||
+																			row.agent === "opencode" ||
 																			row.agent === "hermes"
 																				? [
 																						{

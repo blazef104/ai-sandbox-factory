@@ -20,6 +20,23 @@ import {
 import { DraftQueue } from "./draftQueue";
 import { ControlFields } from "./Fields";
 import { equal, flatten, groupSummary } from "./forms";
+import { GuidedAccess } from "./GuidedAccess";
+import { GuidedModel } from "./GuidedModel";
+import { GuidedSummary, SavedSetups } from "./GuidedSummary";
+import {
+	activeProviders,
+	canGuide,
+	type GuidedRow,
+	modelIssue,
+	type SavedSetup,
+	type Simple,
+	type Step,
+	searchRevision,
+	usesModel,
+	withoutWebsiteSearch,
+	workspaceChange,
+} from "./guided";
+import "./Guided.css";
 import { KeepEditing, LeavePasswords } from "./LeavePasswords";
 import { DiscardDialog } from "./SettingsView";
 import { orderCreationGroups } from "./settingsCategories";
@@ -43,6 +60,7 @@ interface Archive {
 	notices: string[];
 }
 interface Metadata {
+	simple?: Simple;
 	archive?: Archive;
 	copy_sign_in_agents?: string[];
 	values: Values;
@@ -53,10 +71,22 @@ interface Metadata {
 	controls?: Control[];
 }
 interface Review {
+	simple?: GuidedRow[];
 	id: string;
 	name: string;
 	groups: { label: string; rows: { label: string; value: string }[] }[];
 	notes: string[];
+}
+
+function guidedDefaults(data: Metadata) {
+	return data.simple
+		? {
+				...data,
+				values: data.simple.values,
+				controls: data.simple.controls,
+				prompt: data.simple.prompt,
+			}
+		: data;
 }
 
 async function choices(source: string): Promise<Metadata> {
@@ -89,7 +119,15 @@ export function CreationView({
 		null,
 	);
 	const cleanupTrigger = useRef<HTMLButtonElement>(null);
+	const baseline = useRef<Metadata | null>(null);
+	const [step, setStep] = useState<Step>("workspace");
+	const [returning, setReturning] = useState<GuidedRow | null>(null);
+	const [shortcut, setShortcut] = useState<SavedSetup | null>(null);
+	const editedIdentity = useRef(new Set<string>());
+	const [alternative, setAlternative] = useState("");
+	const [existing, setExisting] = useState("");
 	const [metadata, setMetadata] = useState<Metadata | null>(null);
+	const [loadAttempt, setLoadAttempt] = useState(0);
 	const [values, setValues] = useState<Values>({});
 	const snapshot = useRef<Values>({});
 	const initialValues = useRef<Values>({});
@@ -102,6 +140,7 @@ export function CreationView({
 	const [setupFields, setSetupFields] = useState<CreationPrivateFields>({});
 	const epoch = useRef(0);
 	const [loadingChoices, setLoadingChoices] = useState(false);
+	const [findingModels, setFindingModels] = useState(false);
 	const [updatingKeys, setUpdatingKeys] = useState(false);
 	const portTimer = useRef<number | undefined>(undefined);
 	const [choiceIssue, setChoiceIssue] = useState("");
@@ -146,7 +185,23 @@ export function CreationView({
 	});
 	const invocation = useRef(newID());
 	const live = useRef(true);
-	const footer = useFooterSpace();
+	const simple = values.simple ? metadata?.simple : undefined;
+	// New starts in Simple. A missing response doesn't imply Expert mode.
+	const simpleLayout = metadata
+		? !!simple
+		: !source && !submission && values.simple !== false;
+	const model = !metadata || usesModel(values.primary_agent);
+	const agentName =
+		metadata?.agents.find(([id]) => id === values.primary_agent)?.[1] || "";
+	const footer = useFooterSpace(!simpleLayout || !!submission);
+	function go(next: Step) {
+		setError("");
+		setExisting("");
+		setAlternative("");
+		setStep(next);
+		setReview(null);
+		changeStep(next !== "workspace");
+	}
 	const queue = useRef<DraftQueue | null>(null);
 	if (!queue.current)
 		queue.current = new DraftQueue(
@@ -288,7 +343,14 @@ export function CreationView({
 			else fields[key] = value;
 		}
 		delete fields.settings_revision;
-		const next = { ...edits.current };
+		const next =
+			simple &&
+			section === "destinations" &&
+			key === "website_groups" &&
+			Array.isArray(value) &&
+			!value.length
+				? withoutWebsiteSearch(edits.current)
+				: { ...edits.current };
 		if (Object.keys(fields).length)
 			next[section] = {
 				...fields,
@@ -325,7 +387,15 @@ export function CreationView({
 				live.current &&
 				epoch.current === token &&
 				writer.identity.id === draftID
-			)
+			) {
+				if (next.simple && !keysOnly) {
+					const changed = searchRevision(response.controls, edits.current);
+					if (changed !== edits.current) {
+						edits.current = changed;
+						setSectionEdits(changed);
+						writer.queue(forms());
+					}
+				}
 				setMetadata((data) => {
 					if (!data) return data;
 					// A port edit must not reset other provider forms or connector recipients.
@@ -341,6 +411,7 @@ export function CreationView({
 						: response.controls;
 					return { ...data, controls };
 				});
+			}
 		} catch (reason) {
 			if (
 				live.current &&
@@ -363,6 +434,7 @@ export function CreationView({
 		live.current = true;
 		let active = true;
 		const firstDraft = writer.identity.id;
+		if (loadAttempt) setError("");
 		try {
 			const prior = readCreationSubmission();
 			setSubmission(prior);
@@ -374,8 +446,11 @@ export function CreationView({
 		void choices(source)
 			.then((data) => {
 				if (!active || writer.identity.id !== firstDraft) return;
-				setMetadata(data);
+				baseline.current = data;
 				const selected = snapshot.current;
+				if (!source && selected.simple !== false && !selected.archive_request)
+					data = guidedDefaults(data);
+				setMetadata(data);
 				const initial = selected.archive_request
 					? {
 							...data.values,
@@ -415,7 +490,16 @@ export function CreationView({
 			live.current = false;
 			window.removeEventListener("beforeunload", protect);
 		};
-	}, [source, writer, setError]);
+	}, [source, writer, setError, loadAttempt]);
+	function patch(fields: Values) {
+		const previous = snapshot.current.local_model_ports;
+		snapshot.current = { ...snapshot.current, ...fields };
+		setValues(snapshot.current);
+		writer.queue(forms());
+		if (previous !== snapshot.current.local_model_ports)
+			void reloadControls(snapshot.current, writer.identity.id, true);
+	}
+
 	function change(key: string, value: Values[string]) {
 		if (key === "local_model_ports") {
 			saveChoice(key, value);
@@ -469,7 +553,32 @@ export function CreationView({
 		});
 	}
 	function saveChoice(key: string, value: Values[string]) {
-		const next = { ...snapshot.current, [key]: value };
+		let next: Values = { ...snapshot.current, [key]: value };
+		if (key === "name" || key === "workspace") editedIdentity.current.add(key);
+		if (simple) {
+			setExisting("");
+			setAlternative("");
+			if (key === "primary_agent") {
+				setReturning(null);
+				setShortcut(null);
+				next.primary_auth = "login";
+			} else if (["name", "workspace"].includes(key))
+				next = {
+					...snapshot.current,
+					...workspaceChange(
+						snapshot.current,
+						simple.workspace_root,
+						key,
+						value,
+						editedIdentity.current,
+					),
+				};
+		}
+		if (key === "local_model_ports" && next.guided) {
+			next.saved_ports = value;
+			next.local_chat_port = "";
+			next.local_chat_model = "";
+		}
 		snapshot.current = next;
 		setValues(next);
 		writer.queue(forms());
@@ -586,7 +695,14 @@ export function CreationView({
 			window.clearTimeout(portTimer.current);
 			setUpdatingKeys(false);
 			setLoadingChoices(false);
+			baseline.current = fresh;
+			if (savedValues.guided) fresh = guidedDefaults(fresh);
 			setMetadata(fresh);
+			setStep("workspace");
+			setReturning(null);
+			setShortcut(null);
+			setExisting("");
+			setAlternative("");
 			setChoiceIssue("");
 			setSourceIssue(issue);
 			initialValues.current = fresh.values;
@@ -598,6 +714,9 @@ export function CreationView({
 			);
 			writer.adopt({ id: saved.id, revision: saved.revision });
 			snapshot.current = savedValues;
+			editedIdentity.current = new Set(
+				["name", "workspace"].filter((k) => savedValues[k]),
+			);
 			restore(saved.sections.slice(1));
 			clearKeys();
 			setValues(snapshot.current);
@@ -625,8 +744,12 @@ export function CreationView({
 		setError("");
 		try {
 			await guard.current?.();
-			const fresh = await choices("");
+			const original = await choices("");
 			if (!live.current) return;
+			baseline.current = original;
+			const fresh = snapshot.current.guided
+				? guidedDefaults(original)
+				: { ...original };
 			const next = {
 				...fresh.values,
 				...snapshot.current,
@@ -706,6 +829,18 @@ export function CreationView({
 			if (live.current) {
 				setReview(next);
 				changeStep(true);
+				if (returning) {
+					const label = `Change ${returning.label}`;
+					requestAnimationFrame(() => {
+						const buttons = title.current
+							?.closest(".creation-detail")
+							?.querySelectorAll<HTMLButtonElement>(".guided-summary button");
+						Array.from(buttons || [])
+							.find((b) => b.getAttribute("aria-label") === label)
+							?.focus({ preventScroll: true });
+					});
+				}
+				setReturning(null);
 				invocation.current = newID();
 			}
 		} catch (reason) {
@@ -759,9 +894,12 @@ export function CreationView({
 			clearKeys();
 			restore([]);
 			setChoiceIssue("");
+			editedIdentity.current.clear();
 			snapshot.current = initialValues.current;
 			setValues(initialValues.current);
-			changeStep(false);
+			go("workspace");
+			setShortcut(null);
+			setReturning(null);
 			setStale(false);
 			setMetadata((data) =>
 				data
@@ -882,20 +1020,25 @@ export function CreationView({
 					id: "identity",
 					label: "Sandbox",
 					fields: [
-						text("name", "Sandbox name"),
+						...(!simple ? [text("name", "Sandbox name")] : []),
 						select(
 							"primary_agent",
-							"Coding agent",
+							simple ? "Agent" : "Coding agent",
 							metadata.agents.map(([id, label]) => [label, id]),
 						),
+						...(simple ? [text("name", "Sandbox name")] : []),
 						text(
 							"workspace",
-							"Workspace folder",
-							"Deleting the sandbox keeps the files in this folder.",
+							simple ? "Workspace on this computer" : "Workspace folder",
+							simple
+								? undefined
+								: "Deleting the sandbox keeps the files in this folder.",
 						),
 						{
 							key: "mkdir",
-							label: "Create the workspace folder if it does not exist",
+							label: simple
+								? "Create this folder if missing"
+								: "Create the workspace folder if it does not exist",
 							type: "checkbox",
 							value: values.mkdir ?? false,
 						},
@@ -1264,24 +1407,282 @@ export function CreationView({
 			"Not configured"
 		);
 	};
+	const untouched =
+		!identity.revision &&
+		!saving &&
+		!saveError &&
+		!Object.keys(setupFields).length &&
+		!Object.keys(keys).length;
+	const modeAvailable =
+		(metadata
+			? metadata.simple && !values.source && !values.import_id
+			: !source && !values.archive_request) && !submission;
+	function switchMode(toSimple: boolean) {
+		if (!metadata) {
+			// Remember an explicit choice without saving an incomplete draft.
+			snapshot.current = { ...snapshot.current, simple: toSimple };
+			setValues(snapshot.current);
+			return;
+		}
+		const original = baseline.current;
+		if (!original?.simple || !!simple === toSimple) return;
+		setError("");
+		if (untouched || !values.guided) {
+			const target = toSimple ? guidedDefaults(original) : original;
+			const next = { ...target.values };
+			if (!untouched) {
+				const identityKeys = ["name", "workspace", "mkdir", "primary_agent"];
+				if (
+					Object.keys(edits.current).length ||
+					Object.keys(setupFields).length ||
+					Object.keys(values).some(
+						(key) =>
+							!identityKeys.includes(key) &&
+							!equal(values[key], initialValues.current[key]),
+					)
+				) {
+					setError(
+						"This draft uses custom workstation settings. Continue in Expert to keep those settings. Start a new sandbox for Simple defaults.",
+					);
+					return;
+				}
+				for (const key of identityKeys)
+					if (key !== "mkdir" || values.workspace || values.mkdir)
+						next[key] = values[key];
+			}
+			initialValues.current = target.values;
+			initialControls.current = target.controls || [];
+			setMetadata({
+				...metadata,
+				controls: target.controls,
+				prompt: target.prompt,
+			});
+			snapshot.current = next;
+			setValues(next);
+			if (!untouched) {
+				writer.queue(forms());
+				void reloadControls(next, writer.identity.id);
+			}
+			go("workspace");
+		} else {
+			if (toSimple) {
+				const issue = canGuide(
+					values,
+					original.simple,
+					subcontrols,
+					sectionEdits,
+				);
+				if (issue) {
+					setError(issue);
+					return;
+				}
+				const [provider] = activeProviders(subcontrols, sectionEdits);
+				const source = provider
+					? provider.id.startsWith("hosted:")
+						? "hosted"
+						: "plugin"
+					: "local";
+				patch({ simple: true, simple_source: source });
+				go(configuring ? "model" : "workspace");
+			} else {
+				patch({ simple: false });
+				go(configuring ? "model" : "workspace");
+			}
+		}
+		setReturning(null);
+		setShortcut(null);
+	}
+	function loadSaved(setup: SavedSetup) {
+		if (!simple || !untouched) return;
+		const preset = simple.presets.find((p) => p.id === setup.preset);
+		if (!preset) return;
+		const sections: Form[] = [
+			{ section: "destinations", values: { website_groups: preset.groups } },
+		];
+		if (setup.agent === "pi")
+			sections.push({
+				section: "approval-settings",
+				values: { approval: setup.approval },
+			});
+		if (!usesModel(setup.agent))
+			sections.push({
+				section: "primary-approvals",
+				values: { native_approval: setup.approval },
+			});
+		restore(sections);
+		setShortcut(setup);
+		patch({ primary_agent: setup.agent, saved_ports: setup.ports });
+		go("workspace");
+		void reloadControls(snapshot.current, writer.identity.id);
+	}
+	const returnToReview = !!returning || (step === "model" && !!shortcut);
+	async function advance(existingPath?: string) {
+		if (step === "workspace") {
+			if (!/^[a-z0-9][a-z0-9-]*$/.test(String(values.name || ""))) {
+				setError(
+					"Use lowercase letters, numbers and hyphens for the sandbox name. Start with a letter or number.",
+				);
+				return;
+			}
+			if (!values.workspace) {
+				setError("Choose a workspace folder.");
+				return;
+			}
+			if (existingPath) {
+				editedIdentity.current.add("workspace");
+				patch({ mkdir: false, workspace: existingPath });
+			} else {
+				setBusy(true);
+				try {
+					const folder = await api<{
+						exists: boolean;
+						path: string;
+						suggestion?: string;
+					}>("/api/creation/workspace", {
+						workspace: values.workspace,
+						name: values.name,
+					});
+					if (!live.current) return;
+					if (folder.suggestion) {
+						setAlternative(folder.suggestion);
+						return;
+					}
+					if (folder.exists && values.mkdir) {
+						setExisting(folder.path);
+						requestAnimationFrame(() =>
+							title.current
+								?.closest(".creation-detail")
+								?.querySelector<HTMLButtonElement>(".existing-workspace button")
+								?.focus(),
+						);
+						return;
+					}
+					if (!folder.exists && !values.mkdir) {
+						setError(
+							"Choose an existing folder or enable creation of the missing folder.",
+						);
+						return;
+					}
+				} catch (reason) {
+					if (live.current) setError(String(reason));
+					return;
+				} finally {
+					if (live.current) setBusy(false);
+				}
+			}
+		}
+		if (step === "model") {
+			const issue = modelIssue(values, subcontrols, displayedEdits);
+			if (issue) {
+				setError(issue);
+				return;
+			}
+		}
+		if (step === "access" || returnToReview) await preview();
+		else go(step === "workspace" ? "model" : "access");
+	}
+	function editSummary(row: GuidedRow) {
+		if (!row.step) return;
+		if (row.step === "expert") {
+			switchMode(false);
+			return;
+		}
+		setReturning(row);
+		if (row.step === "access") setShortcut(null);
+		go(row.step);
+		requestAnimationFrame(() => {
+			const target =
+				row.label === "Workspace"
+					? '[data-field="workspace"] input'
+					: row.label === "Agent"
+						? '[data-field="primary_agent"] select'
+						: row.label === "Approvals"
+							? ".guided-panel select"
+							: row.step === "access"
+								? ".guided-options input, .guided-restore"
+								: ".guided-panel select";
+			title.current
+				?.closest(".creation-detail")
+				?.querySelector<HTMLElement>(target)
+				?.focus();
+		});
+	}
+	const steps = simpleLayout
+		? ["Workspace", model ? "Model" : "Sign-in", "Access", "Review"]
+		: ["Workspace", "Configure", "Review"];
+	const current = review
+		? steps.length - 1
+		: !configuring
+			? 0
+			: simple && step === "access"
+				? 2
+				: 1;
+	const signIn = sourceGroups.find((group) => group.id === "primary-sign-in");
+	const blocked =
+		busy ||
+		findingModels ||
+		!!saveError ||
+		stale ||
+		!!sourceIssue ||
+		!!choiceIssue ||
+		loadingChoices;
+	const backToEdit = () => {
+		setReview(null);
+		changeStep(true);
+		setError("");
+	};
 	function editGroup(id: string) {
+		if (simple) switchMode(false);
 		const workspace = id === "identity";
 		setReview(null);
 		setError("");
 		if (!workspace) setExpanded((current) => ({ ...current, [id]: true }));
 		changeStep(!workspace);
 		requestAnimationFrame(() => {
-			const target = title.current?.parentElement?.querySelector<HTMLElement>(
-				workspace
-					? '[data-field="name"] input'
-					: `[data-category-id="${id}"] > summary`,
-			);
+			const target = title.current
+				?.closest(".creation-detail")
+				?.querySelector<HTMLElement>(
+					workspace
+						? '[data-field="name"] input'
+						: `[data-category-id="${id}"] > summary`,
+				);
 			target?.focus({ preventScroll: true });
 			target?.scrollIntoView({ block: "center" });
 		});
 	}
+	const reviewGroups = review?.groups.map((group) => {
+		const target = groups.find((entry) => entry.label === group.label);
+		return (
+			<section className="form-section" key={group.label}>
+				<div className="review-heading">
+					<h2>{group.label}</h2>
+					{target && !submission && (
+						<button
+							type="button"
+							className="text-button"
+							aria-label={`Edit ${group.label}`}
+							disabled={busy}
+							onClick={() => editGroup(target.id)}
+						>
+							Edit
+						</button>
+					)}
+				</div>
+				<dl className="creation-summary">
+					{group.rows.map((row) => (
+						<div key={row.label}>
+							<dt>{row.label}</dt>
+							<dd>{row.value}</dd>
+						</div>
+					))}
+				</dl>
+			</section>
+		);
+	});
 	return (
-		<div className="settings-page creation-detail">
+		<div
+			className={`settings-page creation-detail${simpleLayout ? " guided" : ""}`}
+		>
 			<button
 				type="button"
 				className="breadcrumb"
@@ -1290,49 +1691,92 @@ export function CreationView({
 			>
 				<ArrowLeft size={20} /> Sandboxes
 			</button>
-			<h1 ref={title} tabIndex={-1}>
-				{submission && !review
-					? "Check creation submission"
-					: review
-						? "Review new sandbox"
-						: values.source
-							? "Copy sandbox settings"
-							: "New sandbox"}
-			</h1>
-			<p className="subtitle">
-				{submission && !review
-					? `Factory may already be creating ${submission.name}. Retry the saved submission to open its job.`
-					: review
-						? "Check your settings before you start."
-						: configuring
-							? [
-									values.name,
-									metadata?.agents.find(
-										([id]) => id === values.primary_agent,
-									)?.[1],
-									values.workspace,
-								]
-									.filter(Boolean)
-									.join(" · ")
+
+			<div className="creation-title">
+				<h1 ref={title} tabIndex={-1}>
+					{submission && !review
+						? "Check creation submission"
+						: review
+							? simple
+								? `Review ${review.name}`
+								: "Review new sandbox"
 							: values.source
-								? `Copying settings from ${values.source}. Choose a new name and workspace. The copy gets a fresh private home. Search keys require an explicit selection.`
-								: metadata?.archive
-									? `Imported settings from ${metadata.archive.label}. Choose a new name, workspace and local connections.`
-									: "Choose a coding agent and the folder it will work in."}
-			</p>
+								? "Copy sandbox settings"
+								: "New sandbox"}
+				</h1>
+				{modeAvailable && !review && (
+					<div className="setup-modes">
+						<button
+							type="button"
+							aria-pressed={simpleLayout}
+							disabled={busy || loadingChoices}
+							onClick={() => switchMode(true)}
+						>
+							Simple
+						</button>
+						<button
+							type="button"
+							aria-pressed={!simpleLayout}
+							disabled={busy || loadingChoices}
+							onClick={() => switchMode(false)}
+						>
+							Expert
+						</button>
+					</div>
+				)}
+			</div>
+			{(!simpleLayout || submission) && (
+				<p className="subtitle">
+					{submission && !review
+						? `Factory may already be creating ${submission.name}. Retry the saved submission to open its job.`
+						: review
+							? "Check your settings before you start."
+							: configuring
+								? [
+										values.name,
+										metadata?.agents.find(
+											([id]) => id === values.primary_agent,
+										)?.[1],
+										values.workspace,
+									]
+										.filter(Boolean)
+										.join(" · ")
+								: values.source
+									? `Copying settings from ${values.source}. Choose a new name and workspace. The copy gets a fresh private home. Search keys require an explicit selection.`
+									: metadata?.archive
+										? `Imported settings from ${metadata.archive.label}. Choose a new name, workspace and local connections.`
+										: "Choose a coding agent and the folder it will work in."}
+				</p>
+			)}
 			{!submission && (
 				<ol className="creation-steps" aria-label="Sandbox setup">
-					{["Workspace", "Configure", "Review"].map((step, i) => (
-						<li
-							key={step}
-							aria-current={
-								i === (review ? 2 : configuring ? 1 : 0) ? "step" : undefined
-							}
-						>
-							{i + 1}. {step}
+					{steps.map((label, i) => (
+						<li key={label} aria-current={i === current ? "step" : undefined}>
+							<span>{i + 1}. </span>
+							{label}
 						</li>
 					))}
 				</ol>
+			)}
+			{simple && review && !submission && (
+				<div className="review-actions">
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() => go(shortcut ? "model" : "access")}
+					>
+						Back
+					</button>
+					<button
+						type="button"
+						className="primary"
+						disabled={busy}
+						onClick={() => void apply()}
+					>
+						{busy && <LoaderCircle size={18} className="spin" />}Create and
+						start sandbox
+					</button>
+				</div>
 			)}
 			{error ? (
 				<p
@@ -1371,40 +1815,38 @@ export function CreationView({
 			{loadingChoices && !updatingKeys ? (
 				<p role="status">Loading choices for this coding agent and profile…</p>
 			) : null}
-			{!metadata && !error ? (
+			{!metadata && !submission && error && !values.archive_request ? (
+				<button
+					type="button"
+					onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+				>
+					Retry loading choices
+				</button>
+			) : null}
+			{!metadata && !error && !submission ? (
 				<p role="status">Loading creation choices…</p>
 			) : null}
 			{review ? (
 				<>
-					{review.groups.map((group) => {
-						const target = groups.find((entry) => entry.label === group.label);
-						return (
-							<section className="form-section" key={group.label}>
-								<div className="review-heading">
-									<h2>{group.label}</h2>
-									{target && !submission && (
-										<button
-											type="button"
-											className="text-button"
-											aria-label={`Edit ${group.label}`}
-											disabled={busy}
-											onClick={() => editGroup(target.id)}
-										>
-											Edit
-										</button>
-									)}
-								</div>
-								<dl className="creation-summary">
-									{group.rows.map((row) => (
-										<div key={row.label}>
-											<dt>{row.label}</dt>
-											<dd>{row.value}</dd>
-										</div>
-									))}
-								</dl>
-							</section>
-						);
-					})}
+					{simple && review.simple ? (
+						<>
+							<GuidedSummary
+								rows={review.simple}
+								model={model && !!values.local_chat_model}
+								change={submission ? undefined : editSummary}
+								disabled={busy}
+							/>
+							<details className="form-section expand-group creation-disclosure">
+								<summary>
+									<ChevronDown size={18} />
+									All settings
+								</summary>
+								<div className="accordion-body">{reviewGroups}</div>
+							</details>
+						</>
+					) : (
+						reviewGroups
+					)}
 					<section className="form-section">
 						<h2>What happens next</h2>
 						{review.notes.map((note) => (
@@ -1444,6 +1886,12 @@ export function CreationView({
 						</div>
 					) : null}
 					<div hidden={configuring}>
+						{simple && shortcut && (
+							<p className="guided-choice">
+								Using {shortcut.name} · Confirm your model and review access
+								before creating.
+							</p>
+						)}
 						{groups
 							.filter((group) => group.id === "identity")
 							.map((group) => (
@@ -1464,9 +1912,82 @@ export function CreationView({
 										edits={{ [group.label]: values }}
 										onChange={(_section, key, value) => change(key, value)}
 									/>
+
+									{simple && (
+										<>
+											<p className="field-help">
+												{agentName} can edit the files here. They stay on this
+												computer when you delete the sandbox.
+											</p>
+											{alternative && (
+												<div className="guided-warning" role="alert">
+													<p>
+														This sandbox name is taken. Choose a different name.
+													</p>
+													<button
+														type="button"
+														onClick={() => change("name", alternative)}
+													>
+														Use {alternative}
+													</button>
+												</div>
+											)}
+											{existing && (
+												<div
+													className="guided-warning existing-workspace"
+													role="alert"
+												>
+													<strong>{existing} already exists.</strong>
+													<p>
+														Edits change the originals in this folder. Choose a
+														different path or confirm this one.
+													</p>
+													<button
+														type="button"
+														onClick={() => void advance(existing)}
+													>
+														Use existing folder
+													</button>
+												</div>
+											)}
+											<div className="guided-links">
+												<span>
+													{
+														metadata?.profiles.find(
+															(p) => p.id === values.profile,
+														)?.label
+													}{" "}
+													·{" "}
+													{
+														sourceGroups
+															.find((group) => group.id === "editor-settings")
+															?.fields[0].choices?.find(
+																([, id]) => id === values.editor,
+															)?.[0]
+													}
+												</span>
+												<button
+													type="button"
+													className="text-button"
+													disabled={loadingChoices}
+													onClick={() => switchMode(false)}
+												>
+													Change in Expert
+												</button>
+											</div>
+										</>
+									)}
 								</fieldset>
 							))}
-						{!source ? (
+
+						{simple && metadata && untouched && !!simple.saved.length && (
+							<SavedSetups
+								simple={simple}
+								agents={metadata.agents}
+								select={loadSaved}
+							/>
+						)}
+						{!source && !simpleLayout ? (
 							<details className="form-section expand-group creation-disclosure">
 								<summary>
 									<ChevronDown size={18} />
@@ -1583,155 +2104,273 @@ export function CreationView({
 							</details>
 						) : null}
 					</div>
-					<div hidden={!configuring} className="configuration-step">
-						<fieldset disabled={busy || !metadata}>
-							{groups
-								.filter((group) => group.id !== "identity")
-								.map((group) => (
-									<details
-										className="form-section creation-group"
-										key={group.id}
-										data-category-id={group.id}
-										open={expanded[group.id] ?? false}
-										onToggle={(event) => {
-											const open = event.currentTarget.open;
-											setExpanded((current) =>
-												current[group.id] === open
-													? current
-													: { ...current, [group.id]: open },
-											);
-										}}
-									>
-										<summary>
-											<ChevronDown size={18} />
-											<h2>{group.label}</h2>
-											<span>{categorySummary(group)}</span>
-										</summary>
-										{group.id === "models" && (
-											<p className="model-guide">
-												Use a local server, a hosted provider or both. After
-												setup, choose a model in{" "}
-												<strong>More actions → Models</strong>.
-											</p>
-										)}
-										{group.id === "models" ? (
-											<section className="local-server-setup">
-												<h3>Local model server</h3>
-												<p>
-													Start your model server on this computer. Factory
-													looks for models when you create the sandbox.
+
+					{simple ? (
+						configuring && (
+							<>
+								<p className="guided-context">
+									{agentName} · {String(values.workspace)}
+									{step === "access" && model && values.local_chat_model
+										? ` · ${values.local_chat_model}`
+										: ""}
+								</p>
+								<fieldset
+									className="guided-panel"
+									disabled={busy || (!updatingKeys && loadingChoices)}
+								>
+									{step === "access" ? (
+										<GuidedAccess
+											agentName={agentName}
+											simple={simple}
+											values={values}
+											controls={subcontrols}
+											edits={displayedEdits}
+											change={changeChoice}
+											patch={patch}
+										/>
+									) : model ? (
+										<GuidedModel
+											busy={findingModels}
+											setBusy={setFindingModels}
+											values={values}
+											controls={subcontrols}
+											edits={displayedEdits}
+											change={changeChoice}
+											patch={patch}
+										/>
+									) : (
+										signIn && (
+											<>
+												<ControlFields
+													showHeading={false}
+													control={{ ...signIn, category: "creation" }}
+													edits={{ [signIn.id]: values }}
+													onChange={(_, key, value) => change(key, value)}
+												/>
+												<p className="field-help">
+													{values.primary_auth === "copy"
+														? "The sandbox will receive a copy of this computer’s sign-in."
+														: "Sign in to " +
+															agentName +
+															" separately after startup."}
 												</p>
+											</>
+										)
+									)}
+									{updatingKeys && loadingChoices && (
+										<p role="status">Loading API key choices…</p>
+									)}
+									{updatingKeys && choiceIssue && (
+										<p role="alert" className="error">
+											{choiceIssue}{" "}
+											<button
+												type="button"
+												onClick={() =>
+													void reloadControls(
+														snapshot.current,
+														writer.identity.id,
+														true,
+													)
+												}
+											>
+												Try again
+											</button>
+										</p>
+									)}
+									{step === "model" && shortcut && (
+										<div className="guided-links">
+											<span>
+												From {shortcut.name} ·{" "}
+												{
+													simple.presets.find((p) => p.id === shortcut.preset)
+														?.label
+												}{" "}
+												· Search off
+											</span>
+											<button
+												type="button"
+												className="text-button"
+												disabled={blocked}
+												onClick={() => {
+													const issue = modelIssue(
+														values,
+														subcontrols,
+														displayedEdits,
+													);
+													if (issue) {
+														setError(issue);
+														return;
+													}
+													setShortcut(null);
+													go("access");
+												}}
+											>
+												Change access
+											</button>
+										</div>
+									)}
+								</fieldset>
+							</>
+						)
+					) : (
+						<div hidden={!configuring} className="configuration-step">
+							<fieldset disabled={busy || !metadata}>
+								{groups
+									.filter((group) => group.id !== "identity")
+									.map((group) => (
+										<details
+											className="form-section creation-group"
+											key={group.id}
+											data-category-id={group.id}
+											open={expanded[group.id] ?? false}
+											onToggle={(event) => {
+												const open = event.currentTarget.open;
+												setExpanded((current) =>
+													current[group.id] === open
+														? current
+														: { ...current, [group.id]: open },
+												);
+											}}
+										>
+											<summary>
+												<ChevronDown size={18} />
+												<h2>{group.label}</h2>
+												<span>{categorySummary(group)}</span>
+											</summary>
+											{group.id === "models" && (
+												<p className="model-guide">
+													Use a local server, a hosted provider or both. After
+													setup, choose a model in{" "}
+													<strong>More actions → Models</strong>.
+												</p>
+											)}
+											{group.id === "models" ? (
+												<section className="local-server-setup">
+													<h3>Local model server</h3>
+													<p>
+														Start your model server on this computer. Factory
+														looks for models when you create the sandbox.
+													</p>
+													<ControlFields
+														showHeading={false}
+														control={{
+															id: group.label,
+															category: "creation",
+															label: group.label,
+															fields: group.fields,
+														}}
+														edits={{ [group.label]: values }}
+														onChange={(_section, key, value) =>
+															change(key, value)
+														}
+													/>
+													{updatingKeys && loadingChoices ? (
+														<span role="status">Loading API key choices…</span>
+													) : updatingKeys && choiceIssue ? (
+														<div className="port-issue" role="alert">
+															{invalidPorts
+																? "Use ports from 1 to 65535, separated by commas. For a range, enter the lower port first."
+																: choiceIssue}
+															{!invalidPorts && (
+																<button
+																	type="button"
+																	onClick={() =>
+																		void reloadControls(
+																			snapshot.current,
+																			writer.identity.id,
+																			true,
+																		)
+																	}
+																>
+																	Try again
+																</button>
+															)}
+														</div>
+													) : (
+														visibleSubcontrols
+															.filter((c) => c.id.startsWith("local-key:"))
+															.map((c) => (
+																<ControlFields
+																	key={c.id}
+																	control={c}
+																	showHeading={false}
+																	edits={displayedEdits}
+																	onChange={changeChoice}
+																/>
+															))
+													)}
+												</section>
+											) : (
 												<ControlFields
 													showHeading={false}
 													control={{
 														id: group.label,
 														category: "creation",
 														label: group.label,
+														description: group.description,
 														fields: group.fields,
+														prompt_previews: group.prompt_previews,
 													}}
 													edits={{ [group.label]: values }}
 													onChange={(_section, key, value) =>
 														change(key, value)
 													}
 												/>
-												{updatingKeys && loadingChoices ? (
-													<span role="status">Loading API key choices…</span>
-												) : updatingKeys && choiceIssue ? (
-													<div className="port-issue" role="alert">
-														{invalidPorts
-															? "Use ports from 1 to 65535, separated by commas. For a range, enter the lower port first."
-															: choiceIssue}
-														{!invalidPorts && (
-															<button
-																type="button"
-																onClick={() =>
-																	void reloadControls(
-																		snapshot.current,
-																		writer.identity.id,
-																		true,
-																	)
-																}
-															>
-																Try again
-															</button>
-														)}
-													</div>
-												) : (
-													visibleSubcontrols
-														.filter((c) => c.id.startsWith("local-key:"))
-														.map((c) => (
-															<ControlFields
-																key={c.id}
-																control={c}
-																showHeading={false}
-																edits={displayedEdits}
-																onChange={changeChoice}
-															/>
-														))
-												)}
-											</section>
-										) : (
-											<ControlFields
-												showHeading={false}
-												control={{
-													id: group.label,
-													category: "creation",
-													label: group.label,
-													description: group.description,
-													fields: group.fields,
-													prompt_previews: group.prompt_previews,
-												}}
-												edits={{ [group.label]: values }}
-												onChange={(_section, key, value) => change(key, value)}
-											/>
-										)}
-										{group.id === "connectors" ? (
-											<button
-												type="button"
-												className="creation-refresh"
-												disabled={busy || loadingChoices}
-												onClick={() =>
-													void reloadControls(
-														snapshot.current,
-														writer.identity.id,
-													)
+											)}
+											{group.id === "connectors" ? (
+												<button
+													type="button"
+													className="creation-refresh"
+													disabled={busy || loadingChoices}
+													onClick={() =>
+														void reloadControls(
+															snapshot.current,
+															writer.identity.id,
+														)
+													}
+												>
+													Refresh token choices
+												</button>
+											) : null}
+											<div
+												className="creation-options"
+												inert={
+													!updatingKeys && (loadingChoices || !!choiceIssue)
 												}
+												aria-busy={!updatingKeys && loadingChoices}
 											>
-												Refresh token choices
-											</button>
-										) : null}
-										<div
-											className="creation-options"
-											inert={!updatingKeys && (loadingChoices || !!choiceIssue)}
-											aria-busy={!updatingKeys && loadingChoices}
-										>
-											{visibleSubcontrols
-												.filter(
-													(c) =>
-														c.category === group.id &&
-														!c.id.startsWith("local-key:"),
-												)
-												.map((c) => (
-													<ControlFields
-														key={c.id}
-														showHeading={
-															c.label !== group.label &&
-															c.id !== "advisors" &&
-															c.id !== "image-generation"
-														}
-														control={c}
-														edits={displayedEdits}
-														onChange={changeChoice}
-													/>
-												))}
-										</div>
-									</details>
-								))}
-						</fieldset>
-					</div>
+												{visibleSubcontrols
+													.filter(
+														(c) =>
+															c.category === group.id &&
+															!c.id.startsWith("local-key:"),
+													)
+													.map((c) => (
+														<ControlFields
+															key={c.id}
+															showHeading={
+																c.label !== group.label &&
+																c.id !== "advisors" &&
+																c.id !== "image-generation"
+															}
+															control={c}
+															edits={displayedEdits}
+															onChange={changeChoice}
+														/>
+													))}
+											</div>
+										</details>
+									))}
+							</fieldset>
+						</div>
+					)}
 				</>
 			)}
-			{!review && !submission && !configuring && metadata ? (
+			{!review &&
+			!submission &&
+			!configuring &&
+			(!simple || !!alternative) &&
+			metadata ? (
 				<div className="group-actions">
 					<button
 						type="button"
@@ -1750,78 +2389,137 @@ export function CreationView({
 					</button>
 				</div>
 			) : null}
-			<footer ref={footer} className="draft-footer lifecycle-actions">
-				<span>
-					{submission
-						? "Creation submission saved in this browser"
-						: saving
-							? "Saving draft…"
-							: identity.revision
-								? "Draft saved on this computer"
-								: "Edits save as you type"}
-				</span>
-				{!review && !submission && identity.revision ? (
+
+			{!metadata && !submission ? null : simple && !submission ? (
+				!review && (
+					<footer className="guided-footer">
+						<div className="guided-pair">
+							<button
+								type="button"
+								disabled={busy}
+								onClick={
+									configuring
+										? () => {
+												setReturning(null);
+												go(step === "access" ? "model" : "workspace");
+											}
+										: onBack
+								}
+							>
+								{configuring ? "Back" : "Cancel"}
+							</button>
+							<button
+								type="button"
+								className="primary"
+								disabled={blocked || !!existing}
+								onClick={() => void advance()}
+							>
+								{busy ? <LoaderCircle className="spin" size={18} /> : null}
+								{returnToReview
+									? returning
+										? "Return to review"
+										: "Review"
+									: step === "workspace"
+										? model
+											? "Choose model"
+											: "Choose sign-in"
+										: step === "model"
+											? "Choose access"
+											: "Review"}
+								<ArrowRight size={18} />
+							</button>
+						</div>
+						<div className="guided-links">
+							<span>
+								{saving
+									? "Saving draft…"
+									: identity.revision
+										? "Draft saved on this computer"
+										: "Edits save as you type"}
+							</span>
+							{!!identity.revision && (
+								<button
+									type="button"
+									className="text-button"
+									disabled={busy}
+									onClick={() => setDiscard(true)}
+								>
+									Discard draft…
+								</button>
+							)}
+						</div>
+					</footer>
+				)
+			) : (
+				<footer ref={footer} className="draft-footer lifecycle-actions">
+					<span>
+						{submission
+							? "Creation submission saved in this browser"
+							: saving
+								? "Saving draft…"
+								: identity.revision
+									? "Draft saved on this computer"
+									: "Edits save as you type"}
+					</span>
+					{!review && !submission && identity.revision ? (
+						<button
+							type="button"
+							disabled={busy}
+							onClick={() => setDiscard(true)}
+						>
+							Discard draft…
+						</button>
+					) : null}
 					<button
 						type="button"
 						disabled={busy}
-						onClick={() => setDiscard(true)}
+						onClick={
+							review && !submission
+								? backToEdit
+								: configuring && !submission
+									? () => changeStep(false)
+									: onBack
+						}
 					>
-						Discard draft…
+						{review && !submission ? "Back to editing" : "Back"}
 					</button>
-				) : null}
-				<button
-					type="button"
-					disabled={busy}
-					onClick={
-						review && !submission
-							? () => {
-									setReview(null);
-									changeStep(true);
-									setError("");
-								}
-							: configuring && !submission
-								? () => changeStep(false)
-								: onBack
-					}
-				>
-					{review && !submission ? "Back to editing" : "Back"}
-				</button>
-				<button
-					type="button"
-					className="primary"
-					disabled={
-						busy ||
-						(!submission &&
-							(!metadata ||
-								(configuring &&
-									(!!saveError ||
-										stale ||
-										!!sourceIssue ||
-										!!choiceIssue ||
-										loadingChoices))))
-					}
-					onClick={() =>
-						review || submission
-							? void apply()
-							: configuring
-								? void preview()
-								: changeStep(true)
-					}
-				>
-					{busy ? <LoaderCircle className="spin" size={18} /> : null}
-					{submission ? (
-						"Retry same submission"
-					) : review ? (
-						"Create and start sandbox"
-					) : configuring ? (
-						"Review sandbox"
-					) : (
-						<>
-							Continue to settings <ArrowRight size={18} />
-						</>
-					)}
-				</button>
-			</footer>
+					<button
+						type="button"
+						className="primary"
+						disabled={
+							busy ||
+							(!submission &&
+								(!metadata ||
+									(configuring &&
+										(!!saveError ||
+											stale ||
+											!!sourceIssue ||
+											!!choiceIssue ||
+											loadingChoices))))
+						}
+						onClick={() =>
+							review || submission
+								? void apply()
+								: configuring
+									? void preview()
+									: changeStep(true)
+						}
+					>
+						{busy ? <LoaderCircle className="spin" size={18} /> : null}
+						{submission ? (
+							"Retry same submission"
+						) : review ? (
+							"Create and start sandbox"
+						) : configuring ? (
+							"Review sandbox"
+						) : (
+							<>
+								Continue to settings <ArrowRight size={18} />
+							</>
+						)}
+					</button>
+				</footer>
+			)}
 			{cleanupTarget ? (
 				<CreationCleanup
 					target={cleanupTarget}

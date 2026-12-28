@@ -63,6 +63,7 @@ def check(output):
                     return page.get_by_role('button', name=name, exact=True)
                 def resume():
                     button('New sandbox').click()
+                    button('Expert').click()
                     expand_creation_sections(page)
                     expect(page.get_by_label('Prompt add-on', exact=True)).to_have_value('none')
                     page.get_by_role('button', name='Back', exact=True).click()
