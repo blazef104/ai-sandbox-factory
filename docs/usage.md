@@ -17,7 +17,13 @@ For a local model, enter up to eight individual ports separated by commas and ch
 computer. Select the model and port you want. Only that server is granted,
 and the sandbox may be able to use other models it serves. If a key is required,
 set it for that server and choose the model after startup. If Factory cannot
-confirm a selection, check **Models** before opening the client.
+confirm a selection, use **Choose a model** in the running sandbox’s row.
+
+Hosted providers and managed plugins can offer several models through one
+connection. In the web manager, select **Choose a model**, pick a chat model,
+then **Review model choice** and **Apply model operation**. Return to
+**Sandboxes** and select **Open**. In the terminal, select **Choose a model**
+and save the model in the picker. You can change it later under **Models**.
 
 Choose either website list, both or neither. **News & reference** starts
 checked. Clear it to give an agent access to developer sites alone.

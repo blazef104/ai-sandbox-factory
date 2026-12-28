@@ -15,6 +15,53 @@ def selections(config):
     return config.get("model_providers", [])
 
 
+def sources(config):
+    """The configured catalogues and self-managed adapters visible to both managers."""
+    from . import hosted_models, primary_workspace, provider_credentials
+    if not primary_workspace.uses_inference(primary_workspace.agent(config)):
+        raise ValueError('Factory model selection applies to Pi, Hermes and OpenCode sandboxes. Use the selected coding agent’s model controls for this sandbox.')
+    result = []
+    if config.get('local_model_ports'):
+        result.append({'id': 'local', 'kind': 'local', 'provider': '', 'label': 'Host-local servers',
+                       'ports': config['local_model_ports']})
+    for name, value in config.get('hosted_connections', {}).items():
+        if name in hosted_models.PROVIDERS:
+            try:
+                public = hosted_models.connection({'provider': name, **{key: value[key] for key in ('endpoint', 'region', 'method') if key in value}})
+            except ValueError as error:
+                raise ValueError(f'Cannot describe the saved {hosted_models.PROVIDERS[name]} connection: {error}. Correct that connection in Model Providers.') from error
+            result.append({'id': 'hosted:' + name, 'kind': 'hosted', 'provider': name, 'label': hosted_models.PROVIDERS[name],
+                           **public})
+    for row in config.get('model_providers', []):
+        name = row['name']
+        if name != 'local' and provider_credentials.scope(name, row.get('manifest', {}).get('inference')):
+            result.append({'id': 'plugin:' + name, 'kind': 'plugin', 'provider': name,
+                           'label': row.get('manifest', {}).get('name') or name})
+        elif name != 'local' and not row.get('manifest', {}).get('inference'):
+            result.append({'id': 'plugin:' + name, 'kind': 'adapter', 'provider': name,
+                           'label': row.get('manifest', {}).get('name') or name})
+    return result
+
+
+def chat_catalogues(config):
+    """Only sources whose chat model Factory can select for this client."""
+    from . import primary_workspace, sandbox
+    agent = primary_workspace.agent(config)
+    if not primary_workspace.uses_inference(agent):
+        return []
+    result = []
+    for source in sources(config):
+        if source['kind'] == 'adapter':
+            continue
+        if agent != 'pi' and source['kind'] != 'local':
+            from . import inference
+            route = inference.routes(config).get(source['provider'], {})
+            if not sandbox.chat_protocol(agent, route):
+                continue
+        result.append(source)
+    return result
+
+
 def diagnostic(text, secret=None):
     text = text or ''
     if isinstance(text, bytes):

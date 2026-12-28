@@ -197,6 +197,9 @@ export function useSandboxOpen() {
 			}
 			finished = true;
 			if (job.status !== "succeeded" || !job.editor_ready) {
+				// A confirmed failed default Open is still in Jobs. Keeping its
+				// admission here would replay it after fixing setup and reloading.
+				if (!target && job.status === "failed") clearOpenSubmission(submission);
 				diagnosticInJobs = Boolean(job.error);
 				throw new Error(
 					job.error ||

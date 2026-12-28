@@ -73,8 +73,9 @@ a custom container profile or multiple model connections.
    neither. Only News & reference starts checked. Search is a separate choice
    for supported agents.
 4. **Review** — Check the workspace, model, access and approvals. Choose
-   **Create and start sandbox**. If the connection needs a model selection,
-   choose it in **Models** after startup.
+   **Create and start sandbox**. If the sandbox still needs a chat model,
+   select **Choose a model** in the sandbox list. Save your choice, then
+   select **Open**.
 
 For another project, **Use saved setup…** can suggest settings from an eligible
 sandbox. [What gets reused](docs/usage.md#simple-setup)

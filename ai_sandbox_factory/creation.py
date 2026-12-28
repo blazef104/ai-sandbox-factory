@@ -207,9 +207,21 @@ class Creation:
     def run(self, service, draft, key, log):
         with operation_locks.sandbox(draft['name'], 'create'):
             self._run_reserved(service, draft, key, log)
+            warning = None
             if '_local_selection' in draft:
                 from . import local_chat
-                return local_chat.activate(service, draft, log)
+                warning = local_chat.activate(service, draft, log)
+            if draft.get('_guided') and draft.get('local_model_ports') and (warning or '_local_selection' not in draft):
+                # The selected server needed a key or the reviewed model went
+                # away. Remember this across manager restarts, independently
+                # of the lifetime of the creation job.
+                try:
+                    folder = service.state / draft['name'] / 'activity'
+                    folder.mkdir(exist_ok=True)
+                    (folder / 'choose-local-model').touch()
+                except OSError as error:
+                    log(f'Could not remember the pending model choice. Use Models to finish setup. {error}')
+            return warning
 
     def _run_reserved(self, service, draft, key, log):
         name = draft['name']

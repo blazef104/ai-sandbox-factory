@@ -131,12 +131,28 @@ def check(image, output, open_editor=False):
                         confirmation.fill('wrong-name')
                         expect(button).to_be_disabled()
                         assert_confirmation_spacing(page, confirmation, output)
+                        page.set_viewport_size({'width': 820, 'height': 700})
+                        assert page.locator('.review-actions button').evaluate_all('''buttons =>
+                            buttons.every(b => b.getBoundingClientRect().height <= 44)
+                        '''), 'A deletion action wrapped at tablet width'
+                        page.set_viewport_size({'width': 390, 'height': 844})
                         confirmation.fill(name)
+                        confirmation.press('Tab')
+                        expect(button).to_be_focused()
+                        details = page.locator('.delete-summary details')
+                        expect(details).not_to_have_attribute('open', '')
+                        details.locator('summary').press('Enter')
+                        expect(details.locator('li').first).to_be_visible()
+                        assert_review_actions(page, action, output)
+                        details.locator('summary').press('Enter')
+                        expect(confirmation).to_have_value(name)
                         confirmation.scroll_into_view_if_needed()
                         assert confirmation.evaluate('''field => {
                             const rect = field.getBoundingClientRect();
                             const bar = document.querySelector('.review-actions').getBoundingClientRect();
-                            return rect.top >= bar.bottom + 24 && rect.bottom <= innerHeight &&
+                            const confirm = document.querySelector('.review-actions .danger').getBoundingClientRect();
+                            return rect.width > 0 && rect.height > 0 && rect.top >= bar.top && rect.bottom <= bar.bottom &&
+                                (rect.right <= confirm.left || rect.bottom <= confirm.top) && rect.bottom <= innerHeight &&
                                 field.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
                         }'''), 'Action bar or viewport obscures the deletion confirmation'
                     with page.expect_response(lambda response: response.url.endswith('/lifecycle-apply')) as admitted:

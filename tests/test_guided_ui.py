@@ -345,6 +345,30 @@ class GuidedUI(unittest.TestCase):
             self.assertEqual(draft['model_providers'], {'company': {'model': 'sample-chat'}})
             self.assertFalse(draft['local_model_ports'])
 
+    async def test_reopened_dashboard_offers_managed_plugin_without_a_creation_job(self):
+        route = {'origin': 'https://synthetic.invalid', 'auth': {'type': 'bearer'}, 'basePath': '/v1',
+                 'operations': [{'method': 'GET', 'path': '/v1/models'}, {'method': 'POST', 'path': '/v1/chat/completions'}]}
+        config = {'name': self.name, 'engine': 'podman', 'primary_agent': 'hermes',
+                  'model_providers': [{'name': 'synthetic', 'manifest': {'inference': route}}]}
+        self.service.records = [{'name': self.name, 'config': config, 'dev': 'running', 'proxy': 'running',
+                                 'profile': 'base', 'engine': 'podman', 'workspace': str(self.home), 'choose_model': True}]
+        self.service.plugin_model = Mock(return_value={'models': [
+            {'id': 'chat', 'name': 'Chat', 'input': ['text'], 'provider': 'synthetic',
+             'contextWindow': 32768, 'maxTokens': 4096, 'reasoning': False}]})
+        self.app = Cockpit(self.state, self.service)
+        async with self.app.run_test(size=(80, 24)) as self.pilot:
+            await self.app.workers.wait_for_complete()
+            table = self.widget('#sandboxes')
+            column = next(i for i, key in enumerate(table.columns) if key.value == 'open')
+            table.move_cursor(row=0, column=column)
+            table.focus()
+            await self.pilot.press('enter')
+            await wait_for(self.pilot, lambda: isinstance(self.app.screen, ModelDialog) and self.app.screen.models)
+            self.assertEqual(self.app.screen.provider, 'synthetic')
+            self.assertFalse(self.service.calls)
+            await self.pilot.press('escape')
+            self.assertFalse(self.service.calls)
+
     async def test_protected_local_server_routes_to_post_start_model_selection(self):
         self.discover.return_value = {'models': [], 'errors': [
             {'port': 8008, 'needs_key': True, 'message': 'Authentication required'}]}

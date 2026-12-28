@@ -173,6 +173,8 @@ class Application:
                     client = {'client_busy': True}
                 except (ValueError, OSError) as error:
                     client = {'client_error': str(error)}
+            if row.get('choose_model') and 'instance' in client:
+                client['choose_model'] = True
             result.append({'name': name, **client, 'library_updates': row.get('library_updates', 0), 'workspace': row.get('workspace', ''),
                            'engine': row.get('engine', config.get('engine', 'Unknown')),
                            'agent': primary_workspace.agent(config) if config.get('engine') in ('podman', 'docker') else '', 'profile': row.get('profile', ''),

@@ -128,7 +128,7 @@ def preview(application, name, body, session):
         summary = ([f'Start {name} if needed and prepare its browser editor. The editor will open in a separate tab.'] if action in EDITOR_ACTIONS else
                    [f'Start {name} using its saved configuration. Missing images may need preparation.'] if action == 'start' else
                    [f'Stop {name}, including its active agent tasks, terminals and browser processes.'] if action == 'stop' else
-                   [f'Delete {name}: its containers, private home, saved conversations, service data and saved configuration.'])
+                   [f'The containers, private home, saved conversations, service data and settings for {name}.'])
         if action == 'repair':
             summary = ['Check the gateway and model service again. Restore missing services and saved local ports.',
                        'Active network requests may be interrupted. The workspace and editor stay open.']
@@ -142,7 +142,9 @@ def preview(application, name, body, session):
                 raise ValueError('The selected service-data action does not match its review.')
             plan['service_data'], summary = manager_service_data.reviewed(application.store, config, selected)
         kept = ['Host workspace files are kept.', 'Web drafts and saved job results are kept.']
-        if action != 'delete':
+        if action == 'delete':
+            kept = ['Your workspace files, web drafts and saved job results.']
+        else:
             kept.insert(0, 'Private home, saved conversations and service data are kept.')
         completion = ('Packages installed.' if package_review else
                       'Service data exported to ' + plan['service_data']['destination']['path'] + '.'

@@ -1,7 +1,8 @@
-import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ChevronDown, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { APIError, api, newID } from "./api";
 import type { Job } from "./types";
+import { useActionError } from "./useActionError";
 
 export type LifecycleAction =
 	| "start"
@@ -39,7 +40,8 @@ export function LifecycleView({
 	onJob: (job: Job) => void;
 }) {
 	const [review, setReview] = useState<Review | null>(null);
-	const [error, setError] = useState("");
+	const [error, setError, errorRef] = useActionError<HTMLDivElement>();
+	const deleting = action === "delete";
 	const [confirmation, setConfirmation] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [unconfirmed, setUnconfirmed] = useState(false);
@@ -72,7 +74,7 @@ export function LifecycleView({
 			active = false;
 			live.current = false;
 		};
-	}, [name, action, instance, version]);
+	}, [name, action, instance, version, setError]);
 	async function apply() {
 		if (!review || busy) return;
 		setBusy(true);
@@ -103,14 +105,50 @@ export function LifecycleView({
 			if (live.current) setBusy(false);
 		}
 	}
+	const containers =
+		review &&
+		(review.containers.length ? (
+			<ul className="lifecycle-containers">
+				{review.containers.map((row) => (
+					<li key={row.id}>
+						<strong>{row.name}</strong>
+						<span>{row.state}</span>
+						<code>{row.id.slice(0, 12)}</code>
+					</li>
+				))}
+			</ul>
+		) : (
+			<p>No containers are currently saved for this sandbox.</p>
+		));
 	return (
-		<div className="lifecycle-detail">
+		<div
+			className={
+				deleting ? "lifecycle-detail delete-review" : "lifecycle-detail"
+			}
+		>
 			<h1>{review?.title || "Review sandbox action"}</h1>
-			<p className="subtitle">{name}</p>
+			{!deleting && <p className="subtitle">{name}</p>}
 			<div className="review-actions">
 				<button type="button" onClick={onBack}>
 					<ArrowLeft size={18} /> Back
 				</button>
+				{review?.confirmation ? (
+					<div className="field">
+						<label htmlFor="delete-confirmation">
+							Type <strong>{name}</strong> to confirm
+						</label>
+						<input
+							id="delete-confirmation"
+							value={confirmation}
+							disabled={busy || unconfirmed}
+							autoComplete="off"
+							autoCapitalize="none"
+							spellCheck={false}
+							aria-describedby="delete-summary"
+							onChange={(event) => setConfirmation(event.target.value)}
+						/>
+					</div>
+				) : null}
 				<button
 					type="button"
 					className={action === "delete" ? "danger" : "primary"}
@@ -126,7 +164,7 @@ export function LifecycleView({
 				</button>
 			</div>
 			{error ? (
-				<div role="alert" className="error">
+				<div role="alert" className="error" ref={errorRef} tabIndex={-1}>
 					{error}
 					{refused || !review ? (
 						<button
@@ -144,7 +182,25 @@ export function LifecycleView({
 					sandbox…
 				</p>
 			) : null}
-			{review ? (
+			{review && deleting ? (
+				<section id="delete-summary" className="delete-summary">
+					<h2>What will be permanently deleted</h2>
+					{review.summary.map((line) => (
+						<p key={line}>{line}</p>
+					))}
+					<h2>What is kept</h2>
+					<p>{review.kept.join(" ")}</p>
+					{review.containers.length > 0 && (
+						<details>
+							<summary>
+								<ChevronDown size={16} aria-hidden="true" />
+								Current containers ({review.containers.length})
+							</summary>
+							{containers}
+						</details>
+					)}
+				</section>
+			) : review ? (
 				<>
 					<section className="form-section">
 						<h2>What will happen</h2>
@@ -165,38 +221,8 @@ export function LifecycleView({
 					</section>
 					<section className="form-section">
 						<h2>Current containers</h2>
-						{review.containers.length ? (
-							<ul className="lifecycle-containers">
-								{review.containers.map((row) => (
-									<li key={row.id}>
-										<strong>{row.name}</strong>
-										<span>{row.state}</span>
-										<code>{row.id.slice(0, 12)}</code>
-									</li>
-								))}
-							</ul>
-						) : (
-							<p>No containers are currently saved for this sandbox.</p>
-						)}
+						{containers}
 					</section>
-					{review.confirmation ? (
-						<section className="form-section">
-							<h2>Confirm deletion</h2>
-							<p>This permanently removes the private data listed above.</p>
-							<div className="field">
-								<label htmlFor="delete-confirmation">
-									Type {name} to confirm
-								</label>
-								<input
-									id="delete-confirmation"
-									value={confirmation}
-									disabled={busy || unconfirmed}
-									autoComplete="off"
-									onChange={(event) => setConfirmation(event.target.value)}
-								/>
-							</div>
-						</section>
-					) : null}
 				</>
 			) : null}
 		</div>

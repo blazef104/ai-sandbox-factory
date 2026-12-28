@@ -5574,7 +5574,7 @@ class Cockpit(App):
                 name = name[:15] + '…'
             active = self.active_job(record['name'])
             action = active.view_label if active else '' if record.get('creation') else (
-                CHOOSE_MODEL if self.pending_model_choice(record['name']) else 'Open')
+                CHOOSE_MODEL if record.get('choose_model') or self.pending_model_choice(record['name']) else 'Open')
             alert_count = len(sandbox_alerts(record))
             cells = (
                 name,
@@ -6332,6 +6332,14 @@ class Cockpit(App):
             self.launch_client(name, 'pi')
         elif action == 'shell':
             self.interactive('shell', name)
+        elif action == 'open' and record.get('choose_model') and not self.pending_model_choice(name):
+            catalogues = model_providers.chat_catalogues(config)
+            if len(catalogues) == 1:
+                source = catalogues[0]
+                self.push_screen(ModelDialog(name, source['provider'] or 'local',
+                    plugin_label=source['label'] if source['kind'] != 'hosted' else None))
+            else:
+                self.push_screen(ModelsScreen(record))
         elif action == 'open':
             self.launch_client(name, editor_settings.load(self.state_root / name)['mode'])
         elif action == 'connections':
