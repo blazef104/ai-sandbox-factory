@@ -9,7 +9,7 @@ from . import (browser_features, model_providers, network_groups, primary_worksp
 from .sandbox_options import PROFILE_SKILLS, SKILLS, options
 
 
-def controls(draft, profile):
+def controls(draft, profile, *, gpu_inventory=None):
     agent = primary_workspace.agent(draft)
     selected = options(draft.get('options'))
     field = browser_features.field
@@ -23,7 +23,7 @@ def controls(draft, profile):
               choices=[row for part in parts for row in part['choices']],
               groups=[dict(id=p['id'], label=p['label'], values=[v for _, v in p['choices']]) for p in parts])])
     from . import gpu_access
-    gpu = control('gpu-access', 'resources', 'GPU access', [gpu_access.field(draft)])
+    gpu = control('gpu-access', 'resources', 'GPU access', [gpu_access.field(draft, inventory_result=gpu_inventory)])
     gpu['groups'] = [{'id': 'gpu-access', 'label': 'GPU access', 'collapsed': True, 'state_field': 'gpus'}]
     result = [network, gpu]
     if agent == 'opencode':

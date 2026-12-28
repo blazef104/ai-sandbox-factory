@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from . import (cli_lifecycle, creation, creation_defaults, editor_settings, folders, manager_jobs, manager_lifecycle,
                operations, operation_locks, primary_workspace, prompt_controls, registry, sandbox, settings_catalog, web_access)
-from . import local_chat, simple_setup, voice_output
+from . import gpu_access, local_chat, simple_setup, voice_output
 from . import manager_creation_choices as creation_choices, manager_creation_import as archive_import
 from . import creation_workspace, manager_creation_setup as setup
 from .manager_store import atomic_json, identifier, sandbox_instance
@@ -115,7 +115,7 @@ def _connector_manifests(config, state):
             for name in config.get('connector_ids', [])}
 
 
-def _controls(values, baseline, *, source_has_keys=(), form_values=None):
+def _controls(values, baseline, *, source_has_keys=(), form_values=None, gpu_inventory=None):
     if values.get('guided'):
         baseline = simple_setup.defaults()
     agent = primary_workspace.agent(values)
@@ -133,7 +133,7 @@ def _controls(values, baseline, *, source_has_keys=(), form_values=None):
     draft['local_model_ports'] = values.get('local_model_ports', draft.get('local_model_ports')) or None
     draft['editor'] = {**draft.get('editor', {}), 'mode': values.get('editor', 'browser')}
     records = baseline.get('model_providers', [])
-    return creation_choices.controls(draft, profile) + setup.controls(
+    return creation_choices.controls(draft, profile, gpu_inventory=gpu_inventory) + setup.controls(
         draft, records if isinstance(records, list) else [], form_values=form_values)
 
 
@@ -170,9 +170,11 @@ def metadata(application):
     clean = simple_setup.defaults()
     simple = {**project(clean), 'guided': True, 'simple': True, 'simple_source': 'local',
               'defaults_receipt': values['defaults_receipt'], 'mkdir': True}
-    return {**form_choices(application), 'values': values, 'controls': _controls(values, defaults),
+    # Both modes describe the same host, but can have different GPU grants.
+    devices = gpu_access.inventory()
+    return {**form_choices(application), 'values': values, 'controls': _controls(values, defaults, gpu_inventory=devices),
             'prompt': prompt_controls.describe(defaults.get('system_prompt')),
-            'simple': {'values': simple, 'controls': _controls(simple, clean),
+            'simple': {'values': simple, 'controls': _controls(simple, clean, gpu_inventory=devices),
                        'prompt': prompt_controls.describe(clean.get('system_prompt')),
                        'workspace_root': simple_setup.workspace_root(), 'presets': simple_setup.presets(),
                        'saved': simple_setup.saved(application.store.root)}}

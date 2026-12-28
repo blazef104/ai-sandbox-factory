@@ -127,6 +127,7 @@ export function CreationView({
 	const [alternative, setAlternative] = useState("");
 	const [existing, setExisting] = useState("");
 	const [metadata, setMetadata] = useState<Metadata | null>(null);
+	const [loadAttempt, setLoadAttempt] = useState(0);
 	const [values, setValues] = useState<Values>({});
 	const snapshot = useRef<Values>({});
 	const initialValues = useRef<Values>({});
@@ -185,10 +186,14 @@ export function CreationView({
 	const invocation = useRef(newID());
 	const live = useRef(true);
 	const simple = values.simple ? metadata?.simple : undefined;
-	const model = usesModel(values.primary_agent);
+	// New starts in Simple. A missing response doesn't imply Expert mode.
+	const simpleLayout = metadata
+		? !!simple
+		: !source && !submission && values.simple !== false;
+	const model = !metadata || usesModel(values.primary_agent);
 	const agentName =
 		metadata?.agents.find(([id]) => id === values.primary_agent)?.[1] || "";
-	const footer = useFooterSpace(!simple || !!submission);
+	const footer = useFooterSpace(!simpleLayout || !!submission);
 	function go(next: Step) {
 		setError("");
 		setExisting("");
@@ -429,6 +434,7 @@ export function CreationView({
 		live.current = true;
 		let active = true;
 		const firstDraft = writer.identity.id;
+		if (loadAttempt) setError("");
 		try {
 			const prior = readCreationSubmission();
 			setSubmission(prior);
@@ -442,7 +448,8 @@ export function CreationView({
 				if (!active || writer.identity.id !== firstDraft) return;
 				baseline.current = data;
 				const selected = snapshot.current;
-				if (!source && !selected.archive_request) data = guidedDefaults(data);
+				if (!source && selected.simple !== false && !selected.archive_request)
+					data = guidedDefaults(data);
 				setMetadata(data);
 				const initial = selected.archive_request
 					? {
@@ -483,7 +490,7 @@ export function CreationView({
 			live.current = false;
 			window.removeEventListener("beforeunload", protect);
 		};
-	}, [source, writer, setError]);
+	}, [source, writer, setError, loadAttempt]);
 	function patch(fields: Values) {
 		const previous = snapshot.current.local_model_ports;
 		snapshot.current = { ...snapshot.current, ...fields };
@@ -1407,10 +1414,18 @@ export function CreationView({
 		!Object.keys(setupFields).length &&
 		!Object.keys(keys).length;
 	const modeAvailable =
-		metadata?.simple && !values.source && !values.import_id && !submission;
+		(metadata
+			? metadata.simple && !values.source && !values.import_id
+			: !source && !values.archive_request) && !submission;
 	function switchMode(toSimple: boolean) {
+		if (!metadata) {
+			// Remember an explicit choice without saving an incomplete draft.
+			snapshot.current = { ...snapshot.current, simple: toSimple };
+			setValues(snapshot.current);
+			return;
+		}
 		const original = baseline.current;
-		if (!original?.simple || !metadata || !!simple === toSimple) return;
+		if (!original?.simple || !!simple === toSimple) return;
 		setError("");
 		if (untouched || !values.guided) {
 			const target = toSimple ? guidedDefaults(original) : original;
@@ -1592,7 +1607,7 @@ export function CreationView({
 				?.focus();
 		});
 	}
-	const steps = simple
+	const steps = simpleLayout
 		? ["Workspace", model ? "Model" : "Sign-in", "Access", "Review"]
 		: ["Workspace", "Configure", "Review"];
 	const current = review
@@ -1665,7 +1680,9 @@ export function CreationView({
 		);
 	});
 	return (
-		<div className={`settings-page creation-detail${simple ? " guided" : ""}`}>
+		<div
+			className={`settings-page creation-detail${simpleLayout ? " guided" : ""}`}
+		>
 			<button
 				type="button"
 				className="breadcrumb"
@@ -1691,7 +1708,7 @@ export function CreationView({
 					<div className="setup-modes">
 						<button
 							type="button"
-							aria-pressed={!!simple}
+							aria-pressed={simpleLayout}
 							disabled={busy || loadingChoices}
 							onClick={() => switchMode(true)}
 						>
@@ -1699,7 +1716,7 @@ export function CreationView({
 						</button>
 						<button
 							type="button"
-							aria-pressed={!simple}
+							aria-pressed={!simpleLayout}
 							disabled={busy || loadingChoices}
 							onClick={() => switchMode(false)}
 						>
@@ -1708,7 +1725,7 @@ export function CreationView({
 					</div>
 				)}
 			</div>
-			{(!simple || submission) && (
+			{(!simpleLayout || submission) && (
 				<p className="subtitle">
 					{submission && !review
 						? `Factory may already be creating ${submission.name}. Retry the saved submission to open its job.`
@@ -1798,7 +1815,15 @@ export function CreationView({
 			{loadingChoices && !updatingKeys ? (
 				<p role="status">Loading choices for this coding agent and profile…</p>
 			) : null}
-			{!metadata && !error ? (
+			{!metadata && !submission && error && !values.archive_request ? (
+				<button
+					type="button"
+					onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+				>
+					Retry loading choices
+				</button>
+			) : null}
+			{!metadata && !error && !submission ? (
 				<p role="status">Loading creation choices…</p>
 			) : null}
 			{review ? (
@@ -1962,7 +1987,7 @@ export function CreationView({
 								select={loadSaved}
 							/>
 						)}
-						{!source && !simple ? (
+						{!source && !simpleLayout ? (
 							<details className="form-section expand-group creation-disclosure">
 								<summary>
 									<ChevronDown size={18} />
@@ -2365,7 +2390,7 @@ export function CreationView({
 				</div>
 			) : null}
 
-			{simple && !submission ? (
+			{!metadata && !submission ? null : simple && !submission ? (
 				!review && (
 					<footer className="guided-footer">
 						<div className="guided-pair">

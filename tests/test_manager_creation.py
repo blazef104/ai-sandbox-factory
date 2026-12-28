@@ -41,6 +41,15 @@ class Creation(unittest.TestCase):
     def refresh_baseline(self):
         self.values['defaults_receipt'] = self.app.creation_metadata()['values']['defaults_receipt']
 
+    def test_creation_probes_gpus_once_per_request_for_both_modes(self):
+        with patch.object(manager_creation.gpu_access, 'inventory', side_effect=[([], ['First scan']), ([], ['Second scan'])]) as scan:
+            for expected in ('First scan', 'Second scan'):
+                data = self.app.creation_metadata()
+                for mode in (data, data['simple']):
+                    gpu = next(group for group in mode['controls'] if group['id'] == 'gpu-access')
+                    self.assertIn(expected, gpu['fields'][0]['help'])
+            self.assertEqual(scan.call_count, 2)
+
     def reviewed(self, values=None):
         saved = self.app.creation_draft({'id': secrets.token_hex(16), 'revision': 0,
                                          'values': self.values if values is None else values})

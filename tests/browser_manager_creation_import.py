@@ -67,6 +67,8 @@ def check(output):
             button = lambda label: page.get_by_role('button', name=label, exact=True)
             button('New sandbox').click()
             # This check intentionally starts the ZIP import before mode metadata arrives.
+            expect(button('Simple')).to_have_attribute('aria-pressed', 'true')
+            button('Expert').press('Enter')
             archive_summary = page.locator('summary').filter(has_text=re.compile(r'^Import settings from a ZIP$'))
             archive_summary.focus()
             archive_summary.press('Enter')
