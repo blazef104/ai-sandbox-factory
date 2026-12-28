@@ -325,8 +325,10 @@ class FolderTests(unittest.TestCase):
                         app.screen.query_one('#workspace', Input).value = str(path)
                         app.screen.query_one('#name', Input).value = 'new-example'
                         app.screen.query_one('#mkdir', Checkbox).value = create
-                        app.screen.query_one('#continue', Button).press()
-                        await wait_for(pilot, lambda: isinstance(app.screen, SettingsForm) and app.screen.is_mounted)
+                        await pilot.pause()
+                        self.assertTrue(await pilot.click('#continue'))
+                        await wait_for(pilot, lambda: isinstance(app.screen, SettingsForm))
+                        await wait_for(pilot, lambda: app.screen.is_mounted and app.screen.query_one(FolderFields).is_mounted)
                         self.assertIsInstance(app.screen, SettingsForm)
                         fields = app.screen.query_one(FolderFields)
                         self.assertEqual(fields.config['workspace'], str(path))

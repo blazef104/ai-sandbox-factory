@@ -419,13 +419,13 @@ class PrimaryAgentsUI(unittest.TestCase):
                         with patch.object(app.service, 'update_settings', create=True,
                                           side_effect=ValueError('Could not save web search: fixture storage is read-only.')):
                             save.press()
-                            await pilot.pause()
+                            await wait_for(pilot, lambda: str(form.query_one('#form-error').render()))
                             self.assertIs(app.screen, form)
                             self.assertIn('fixture storage is read-only', str(form.query_one('#form-error').render()))
                             self.assertLess(save.region.bottom, size[1])
                         with patch.object(app.service, 'update_settings', create=True) as update:
                             save.press()
-                            await pilot.pause()
+                            await wait_for(pilot, lambda: update.called and app.screen is not form)
                             self.assertEqual(update.call_args.args[:2], ('project', {key: False}))
                             self.assertNotIsInstance(app.screen, SettingsForm)
                         self.assertFalse(app.service.calls)

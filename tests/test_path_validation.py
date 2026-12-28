@@ -15,6 +15,7 @@ from ai_sandbox_factory import editor_settings, host_platform, operations, regis
 from ai_sandbox_factory.file_browser import FolderPicker, PathField
 from ai_sandbox_factory.sandbox_tui import Cockpit, InstallPackage, NewSandbox, SettingsForm, preset
 from test_cli_lifecycle import CliCase
+from test_sandbox_jobs import wait_for
 from test_tui import FakeService
 
 
@@ -254,7 +255,9 @@ class PathFormTests(unittest.IsolatedAsyncioTestCase):
             form.query_one('#workspace', Input).value = '~test'
             with patch('pwd.getpwnam', side_effect=KeyError('test')):
                 form.query_one('#browse', Button).press()
+                await wait_for(pilot, lambda: isinstance(app.screen, FolderPicker) and app.screen.is_mounted)
                 await self.ready(app, pilot)
+                await wait_for(pilot, lambda: str(app.screen.query_one('#folder-browse-error').render()))
             self.assertIsInstance(app.screen, FolderPicker)
             self.assertEqual(app.screen.navigation.location, self.root)
             self.assertIn('~/test', str(app.screen.query_one('#folder-browse-error').render()))
@@ -268,7 +271,7 @@ class PathFormTests(unittest.IsolatedAsyncioTestCase):
                 package.query_one('#package-name', Input).value = 'example'
                 await pilot.pause()
                 package.query_one('#package-add', Button).press()
-                await pilot.pause()
+                await wait_for(pilot, lambda: str(package.query_one('#package-error').render()))
             self.assertIs(app.screen, package)
             self.assertIn('~/test', str(package.query_one('#package-error').render()))
             self.assertEqual(package.query_one('#package-source', Input).value, '~test')

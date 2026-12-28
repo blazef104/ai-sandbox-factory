@@ -16,7 +16,7 @@ from ai_sandbox_factory.service_data_ui import ExportServiceData, RestoreService
 from test_profile_edit_ui import record
 from test_tui import FakeService
 from test_sandbox_jobs import wait_for
-from tui_geometry import check_input_layout, check_dropdown_layout
+from tui_geometry import check_input_layout, check_dropdown_layout, settle_capture
 
 
 def recovery_record():
@@ -260,24 +260,30 @@ class ServiceDataUI(unittest.IsolatedAsyncioTestCase):
                     await app.workers.wait_for_complete()
                     page = SavedServiceData(row)
                     await app.push_screen(page)
-                    await pilot.pause()
+                    await wait_for(pilot, lambda: app.focused is page.query_one('#saved-data-set'))
+                    await settle_capture(pilot, page)
                     self.assertEqual(app.focused.id,'saved-data-set')
                     text = ' '.join(str(widget.render()) for widget in page.query(Static))
                     for expected in ('Factory keeps','on this computer','database','previous-version','example/db:1'):
                         self.assertIn(expected,text)
                     check_dropdown_layout(page)
                     page.query_one('#saved-data-export',Button).press()
-                    await pilot.pause()
+                    await wait_for(pilot, lambda: isinstance(app.screen, ExportServiceData)
+                                   and app.screen.is_mounted and app.focused is app.screen.query_one('#service-export-path'))
+                    await settle_capture(pilot, app.screen)
                     self.assertIsInstance(app.screen,ExportServiceData)
                     self.assertEqual(app.focused.id,'service-export-path')
                     self.assertIn('service-export-path', check_input_layout(app.screen))
                     app.screen.query_one('#service-export-path',Input).value = ''
                     app.screen.query_one('#service-export-go',Button).press()
-                    await pilot.pause()
+                    await wait_for(pilot, lambda: str(app.screen.query_one('#service-export-error').render()))
                     self.assertIn('Enter a new archive file',str(app.screen.query_one('#service-export-error').render()))
                     await pilot.press('escape')
+                    await wait_for(pilot, lambda: app.screen is page)
                     page.query_one('#saved-data-restore',Button).press()
-                    await pilot.pause()
+                    await wait_for(pilot, lambda: isinstance(app.screen, RestoreServiceData)
+                                   and app.screen.is_mounted and app.focused is app.screen.query_one('#service-restore-target'))
+                    await settle_capture(pilot, app.screen)
                     self.assertIsInstance(app.screen,RestoreServiceData)
                     self.assertEqual(app.focused.id,'service-restore-target')
                     text = ' '.join(str(widget.render()) for widget in app.screen.query(Static))
@@ -287,7 +293,8 @@ class ServiceDataUI(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('current data is kept',text)
                     with patch.object(app,'start_settings_job') as start:
                         app.screen.query_one('#service-restore-go',Button).press()
-                        await pilot.pause()
+                        await wait_for(pilot, lambda: app.focused is not None and app.focused.id == 'yes')
+                        await settle_capture(pilot, app.screen)
                         self.assertEqual(app.focused.id,'yes')
                         self.assertEqual(app.screen.query_one('#yes',Button).variant,'primary')
                         for button in app.screen.query(Button):
