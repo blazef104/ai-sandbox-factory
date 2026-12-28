@@ -71,6 +71,12 @@ class GuidedUI(unittest.TestCase):
         self.assertTrue(await self.pilot.click(selector), selector)
         await self.pilot.pause()
 
+    async def continue_to_model(self, action='Choose access'):
+        await self.click('#continue')
+        # After mount or resume, the first refresh applies saved values and the next action together.
+        await wait_for(self.pilot, lambda: isinstance(self.app.screen, SettingsForm)
+                       and self.app.screen.is_mounted and str(self.widget('#apply', Button).label) == action)
+
     async def check_step(self, expected):
         page = self.app.screen
         self.assertIsInstance(page, SettingsForm)
@@ -254,7 +260,7 @@ class GuidedUI(unittest.TestCase):
             await self.click('#saved-setup')
             await self.click('#saved-use')
             self.assertEqual(self.widget('#primary-agent', Select).value, 'hermes')
-            await self.click('#continue')
+            await self.continue_to_model('Review')
             self.assertEqual(self.widget('#guided-ports', Input).value, '8008')
             self.discover.assert_not_called()
             await self.select_local()
@@ -266,11 +272,11 @@ class GuidedUI(unittest.TestCase):
             await self.check_step('model')
             await self.click('#back')
             self.widget('#primary-agent', Select).value = 'opencode'
-            await self.click('#continue')
+            await self.continue_to_model()
             self.assertFalse(self.widget('#guided-ports', Input).value)
             await self.click('#back')
             self.widget('#primary-agent', Select).value = 'hermes'
-            await self.click('#continue')
+            await self.continue_to_model()
             self.assertEqual(self.widget('#guided-ports', Input).value, '8008,9000')
             self.assertEqual(self.app.screen.guidance.selected['id'], 'chat/1')
             await self.click('#apply')
@@ -359,10 +365,15 @@ class GuidedUI(unittest.TestCase):
         async with self.app.run_test(size=(80, 24)) as self.pilot:
             await self.app.workers.wait_for_complete()
             table = self.widget('#sandboxes')
+            await wait_for(self.pilot, lambda: self.name in table.rows)
+            # The first layout initializes the cursor to the name column.
+            await self.pilot.pause()
             column = next(i for i, key in enumerate(table.columns) if key.value == 'open')
             table.move_cursor(row=0, column=column)
             table.focus()
+            await wait_for(self.pilot, lambda: table.has_focus and table.cursor_column == column)
             await self.pilot.press('enter')
+            await wait_for(self.pilot, lambda: isinstance(self.app.screen, ModelDialog) and self.app.screen.is_mounted)
             await wait_for(self.pilot, lambda: isinstance(self.app.screen, ModelDialog) and self.app.screen.models)
             self.assertEqual(self.app.screen.provider, 'synthetic')
             self.assertFalse(self.service.calls)

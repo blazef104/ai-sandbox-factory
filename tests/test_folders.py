@@ -310,6 +310,8 @@ class FolderTests(unittest.TestCase):
             asyncio.run(check())
 
     def test_creation_passes_selected_workspace_to_folder_review(self):
+        from test_sandbox_jobs import wait_for
+
         async def check():
             class Service:
                 def inventory(self): return []
@@ -324,7 +326,7 @@ class FolderTests(unittest.TestCase):
                         app.screen.query_one('#name', Input).value = 'new-example'
                         app.screen.query_one('#mkdir', Checkbox).value = create
                         app.screen.query_one('#continue', Button).press()
-                        await pilot.pause()
+                        await wait_for(pilot, lambda: isinstance(app.screen, SettingsForm) and app.screen.is_mounted)
                         self.assertIsInstance(app.screen, SettingsForm)
                         fields = app.screen.query_one(FolderFields)
                         self.assertEqual(fields.config['workspace'], str(path))
@@ -332,6 +334,6 @@ class FolderTests(unittest.TestCase):
                         if not create:
                             fields.query_one('#working-directory', Input).value = 'app'
                             self.assertEqual(fields.collect()['working_directory'], 'app')
-                        app.pop_screen(); app.pop_screen()
-                        await pilot.pause()
+                        await app.pop_screen()
+                        await app.pop_screen()
         asyncio.run(check())
