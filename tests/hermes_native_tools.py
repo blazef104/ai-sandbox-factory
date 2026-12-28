@@ -83,3 +83,31 @@ with tempfile.TemporaryDirectory() as folder:
     settings.write_text(json.dumps(policy))
     assert plugin.check_web('web_search')['action'] == 'block'
     assert not backend.search('disabled')['success'] and not calls
+
+
+def search_allowance():
+    from concurrent.futures import ThreadPoolExecutor
+    from agent.tool_guardrails import ToolCallGuardrailConfig, ToolCallGuardrailController
+
+    config = ToolCallGuardrailConfig.from_mapping(load_config().get('tool_loop_guardrails', {}))
+    assert config.loop_caps.max_web_searches == 10
+    for saved in (0, 6, 12):
+        caps = ToolCallGuardrailConfig.from_mapping({'loop_caps': {'max_web_searches': saved}}).loop_caps
+        assert caps.max_web_searches == saved
+    controller = ToolCallGuardrailController(config)
+
+    def attempt(number):
+        return controller.before_call('web_search', {'query': f'synthetic route {number}'})
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        decisions = list(pool.map(attempt, range(12)))
+    assert sum(d.allows_execution for d in decisions) == 10
+    assert sum(d.action == 'steer' and d.code == 'loop_web_search_cap' for d in decisions) == 2
+    assert controller.halt_decision is None
+    controller.reset_for_turn()
+    assert attempt(0).allows_execution
+    assert controller._turn_web_search_count == 1
+    print('Native Hermes stopped two excess searches without aborting the answer and reset for the next turn.')
+
+
+search_allowance()

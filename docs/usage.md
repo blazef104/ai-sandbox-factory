@@ -125,6 +125,13 @@ chat server port or connect a provider. Factory routes chat requests through
 its inference companion. Choose the default model under **Models**. Stop and
 reopen the Webapp after changing the default to reload the connection.
 
+Simple setup connects only the server you select. To connect multiple local chat
+servers, enter their ports together under **Local model ports** in Expert setup
+or Settings, for example `8000,8080`. Choose the default in Factory. In the Hermes model picker, look for
+**Local 8000** and **Local 8080**. Each lists the models from that port. A
+provider you already named for the same endpoint keeps its name. Reopen Hermes
+after refreshing the local model list.
+
 On supported rootless Podman hosts, **Open** launches the Hermes Webapp on this
 computer. Use **Editor → Hermes CLI** for a terminal session. Both use the
 sandbox’s private Hermes home. See [Voice input and output](voice-input.md) for dictation and **Read aloud**.
@@ -144,6 +151,11 @@ key or with your own API key. Use **Add provider** to add Tavily with a key.
 fails or returns no results. **Only Exa** and **Only Tavily** keep queries
 with one service. Enable **Read pages with the search provider** to send
 page URLs for extraction. Fallback sends only the URLs still missing.
+
+Hermes allows up to 10 web searches per user turn by default. Each search
+in a batch counts separately. At the limit Hermes gets a chance to answer from
+its results and ask whether to continue. Reply to start a fresh turn. An explicit
+Hermes `tool_loop_guardrails.loop_caps.max_web_searches` setting takes precedence.
 
 Save keys in Factory’s Web Search defaults to reuse them in new sandboxes.
 Factory keeps managed keys in the credential companion. A sandbox copy includes
