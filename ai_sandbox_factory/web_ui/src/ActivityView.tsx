@@ -283,7 +283,6 @@ export function ActivityView() {
 	const [sources, setSources] = useState<ActivitySource[]>([]);
 	const [unrestricted, setUnrestricted] = useState<string[]>([]);
 	const [streamErrors, setStreamErrors] = useState<string[]>([]);
-	const [activeStreams, setActiveStreams] = useState(0);
 	const [connection, setConnection] = useState<"connecting" | "live" | "error">(
 		"connecting",
 	);
@@ -318,7 +317,6 @@ export function ActivityView() {
 		setSources(snapshot.sources);
 		setUnrestricted(snapshot.unrestricted);
 		setStreamErrors(snapshot.errors);
-		setActiveStreams(snapshot.active_streams);
 		if (pausedRef.current) {
 			pendingQueue.current = mergeActivityEvents(
 				pendingQueue.current,
@@ -388,7 +386,6 @@ export function ActivityView() {
 								setSandboxes(payload.sandboxes || []);
 								setUnrestricted(payload.unrestricted || []);
 								setStreamErrors(payload.errors || []);
-								setActiveStreams(payload.active_streams || 0);
 							} else if (parsed.event === "activity") {
 								const item = payload as ActivityEvent;
 								if (pausedRef.current) {
@@ -534,13 +531,13 @@ export function ActivityView() {
 	}
 	const displayState = paused ? "paused" : connection;
 	const stateLabel =
-		displayState === "live"
-			? `Live · ${activeStreams} ${activeStreams === 1 ? "stream" : "streams"}`
-			: displayState === "paused"
-				? `Paused${pendingQueue.current.length ? ` · ${pendingQueue.current.length} queued` : ""}`
-				: displayState === "error"
-					? "Disconnected"
-					: "Connecting…";
+		displayState === "paused"
+			? `Paused${pendingQueue.current.length ? ` · ${pendingQueue.current.length} queued` : ""}`
+			: displayState === "error"
+				? "Disconnected"
+				: displayState === "connecting"
+					? "Connecting…"
+					: "";
 
 	return (
 		<section aria-labelledby={headingId} className="activity-view">
@@ -686,17 +683,13 @@ export function ActivityView() {
 				</div>
 			</div>
 
-			<div className="activity-status-bar">
-				<span className="activity-connection" data-state={displayState}>
-					{stateLabel}
-				</span>
-				<span role="status">
-					{totalItems ? `${range.start + 1}–${range.end}` : "0"} of {totalItems}{" "}
-					{grouped
-						? `${totalItems === 1 ? "destination" : "destinations"} (${filtered.length} ${filtered.length === 1 ? "event" : "events"})`
-						: "events"}
-				</span>
-			</div>
+			{stateLabel ? (
+				<div className="activity-status-bar">
+					<span className="activity-connection" data-state={displayState}>
+						{stateLabel}
+					</span>
+				</div>
+			) : null}
 
 			<div className="table-wrap activity-table">
 				<table aria-label="External connections and interactions">
@@ -880,7 +873,15 @@ export function ActivityView() {
 				</table>
 			</div>
 
-			<ActivityPager range={range} onPage={setPage} />
+			<div className="activity-footer">
+				<ActivityPager range={range} onPage={setPage} />
+				<span className="activity-count" role="status">
+					{totalItems ? `${range.start + 1}–${range.end}` : "0"} of {totalItems}{" "}
+					{grouped
+						? `${totalItems === 1 ? "destination" : "destinations"} (${filtered.length} ${filtered.length === 1 ? "event" : "events"})`
+						: "events"}
+				</span>
+			</div>
 
 			<dialog
 				ref={detailDialog}

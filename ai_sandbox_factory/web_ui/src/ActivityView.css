@@ -275,6 +275,24 @@
 .activity-pager .activity-page-button:hover:not(:disabled) {
 	background: rgba(255, 255, 255, 0.08);
 }
+.activity-footer {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-top: 12px;
+}
+.activity-footer .activity-pager {
+	margin-top: 0;
+	justify-content: flex-start;
+}
+.activity-count {
+	margin-left: auto;
+	font-size: 14px;
+	color: var(--brand-text-soft);
+}
 .activity-detail-list {
 	display: grid;
 	grid-template-columns: max-content 1fr;
