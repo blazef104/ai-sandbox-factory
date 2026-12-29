@@ -1,4 +1,5 @@
 import {
+	Activity,
 	Bell,
 	BookOpen,
 	Boxes,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionMenu } from "./ActionMenu";
+import { ActivityView } from "./ActivityView";
 import { ApplicationUpdate } from "./ApplicationUpdate";
 import {
 	APIError,
@@ -52,7 +54,8 @@ import { TransfersView } from "./TransfersView";
 import type { Inventory, Job, Sandbox, SettingsData } from "./types";
 import { useSandboxOpen } from "./useSandboxOpen";
 
-type Page = "sandboxes" | "library" | "defaults" | "jobs" | "requests";
+type Page =
+	"sandboxes" | "activity" | "library" | "defaults" | "jobs" | "requests";
 type View =
 	| { kind: "page"; page: Page; skillDiscovery?: string; updatesFor?: string }
 	| { kind: "request"; name: string; id: string }
@@ -82,6 +85,7 @@ type View =
 
 const navigation = [
 	{ id: "sandboxes", label: "Sandboxes", icon: Boxes },
+	{ id: "activity", label: "Activity", icon: Activity },
 	{ id: "library", label: "Library", icon: BookOpen },
 	{ id: "defaults", label: "Defaults", icon: Settings2 },
 	{ id: "jobs", label: "Jobs", icon: ListTodo },
@@ -918,20 +922,24 @@ export function App() {
 									<h1>
 										{page === "sandboxes"
 											? "Sandboxes"
-											: page === "library"
-												? "Library"
-												: page === "jobs"
-													? "Jobs"
-													: "Settings requests"}
+											: page === "activity"
+												? "Activity"
+												: page === "library"
+													? "Library"
+													: page === "jobs"
+														? "Jobs"
+														: "Settings requests"}
 									</h1>
 									<p className="subtitle">
 										{page === "sandboxes"
 											? "Create, open and manage your isolated workspaces."
-											: page === "requests"
-												? "Review what your agents need, separately from your own settings drafts."
-												: page === "jobs"
-													? "Track operations started from this web manager."
-													: "Profiles, providers, skills and prompt add-ons."}
+											: page === "activity"
+												? "Near-real-time external connections and companion activity."
+												: page === "requests"
+													? "Review what your agents need, separately from your own settings drafts."
+													: page === "jobs"
+														? "Track operations started from this web manager."
+														: "Profiles, providers, skills and prompt add-ons."}
 									</p>
 								</div>
 							</header>
@@ -1356,6 +1364,8 @@ export function App() {
 							) : (
 								requestList
 							)
+						) : page === "activity" ? (
+							<ActivityView />
 						) : page === "jobs" ? (
 							<JobsView
 								onCreationSetup={openCreationSetup}

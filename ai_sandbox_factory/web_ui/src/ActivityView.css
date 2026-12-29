@@ -1,0 +1,219 @@
+.activity-toolbar {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: flex-end;
+	gap: 8px;
+	margin-bottom: 12px;
+	overflow-x: auto;
+	padding-bottom: 2px;
+}
+.activity-toolbar label {
+	display: grid;
+	gap: 4px;
+	font-size: 14px;
+	flex: 1 1 12rem;
+	min-width: 8rem;
+}
+.activity-toolbar label > span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.activity-toolbar label:has(select) {
+	flex: 0 1 9.5rem;
+	min-width: 6.5rem;
+}
+.activity-toolbar :is(input, select) {
+	width: 100%;
+	min-width: 0;
+}
+.activity-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 0 0 auto;
+	flex-wrap: nowrap;
+	white-space: nowrap;
+}
+.activity-actions button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+}
+.activity-status-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	font-size: 14px;
+	color: var(--brand-text-soft);
+	margin: 0 0 8px;
+}
+.activity-connection {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+}
+.activity-connection[data-state="live"] {
+	color: #90d9a9;
+}
+.activity-connection[data-state="connecting"] {
+	color: #95cdf4;
+}
+.activity-connection[data-state="paused"] {
+	color: #f7cd7d;
+}
+.activity-connection[data-state="error"] {
+	color: #f2a7a1;
+}
+.activity-table table {
+	table-layout: fixed;
+}
+.activity-table :is(td, th) {
+	padding: 6px 10px;
+}
+.activity-table th.activity-time {
+	width: 6.75rem;
+}
+.activity-table .activity-sort-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	min-height: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+.activity-table .activity-sort-button:hover {
+	text-decoration: underline;
+}
+.activity-table th.activity-sandbox {
+	width: 9rem;
+}
+.activity-table th.activity-source {
+	width: 8.5rem;
+}
+.activity-table th.activity-outcome {
+	width: 6.5rem;
+}
+.activity-table th.activity-status {
+	width: 4.75rem;
+}
+.activity-table th.activity-bytes {
+	width: 5.5rem;
+}
+.activity-table th.activity-action {
+	width: 5.75rem;
+}
+.activity-destination {
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.activity-method {
+	font-weight: 600;
+	margin-right: 6px;
+	color: var(--brand-text-soft);
+}
+.activity-outcome {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+.activity-outcome svg {
+	flex: none;
+}
+.activity-outcome[data-outcome="allowed"] {
+	color: #90d9a9;
+}
+.activity-outcome[data-outcome="denied"] {
+	color: #f7cd7d;
+}
+.activity-outcome[data-outcome="error"] {
+	color: #f2a7a1;
+}
+.activity-outcome[data-outcome="info"] {
+	color: var(--brand-text-soft);
+}
+.activity-table button {
+	padding: 6px 10px;
+	min-height: 34px;
+}
+.activity-pager {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 16px;
+	margin-top: 12px;
+}
+.activity-pager .activity-page-label {
+	font-size: 14px;
+	color: var(--brand-text-soft);
+	white-space: nowrap;
+}
+.activity-pager .activity-page-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	min-height: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--brand-text, #f3f4f6);
+	cursor: pointer;
+}
+.activity-pager .activity-page-button:disabled {
+	color: var(--brand-text-soft);
+	opacity: 0.35;
+	cursor: default;
+}
+.activity-pager .activity-page-button:hover:not(:disabled) {
+	background: rgba(255, 255, 255, 0.08);
+}
+.activity-detail-list {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 8px 16px;
+	margin: 0;
+}
+.activity-detail-list dt {
+	color: var(--brand-text-soft);
+	font-weight: 600;
+}
+.activity-detail-list dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+	.activity-table .activity-bytes,
+	.activity-table .activity-source {
+		display: none;
+	}
+}
+@media (max-width: 680px) {
+	.activity-table .activity-sandbox,
+	.activity-table .activity-status {
+		display: none;
+	}
+	.activity-table th.activity-time {
+		width: 5.25rem;
+	}
+	.activity-table th.activity-outcome {
+		width: 5.75rem;
+	}
+	.activity-table th.activity-action {
+		width: 4.5rem;
+	}
+}
