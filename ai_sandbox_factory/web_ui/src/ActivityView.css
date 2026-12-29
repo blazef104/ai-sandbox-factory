@@ -76,7 +76,32 @@
 	padding: 6px 10px;
 }
 .activity-table th.activity-time {
-	width: 6.75rem;
+	width: 8.5rem;
+}
+.activity-table .activity-time-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 0;
+	padding: 2px 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.activity-time-toggle svg {
+	flex: none;
+	color: var(--brand-text-soft);
+}
+.activity-table .activity-time-toggle:hover {
+	color: var(--brand-text, #f3f4f6);
+}
+.activity-child-time {
+	display: inline-block;
+	padding-left: 19px;
+	white-space: nowrap;
 }
 .activity-table .activity-sort-button {
 	display: inline-flex;
@@ -104,7 +129,7 @@
 	width: 6.5rem;
 }
 .activity-table th.activity-status {
-	width: 4.75rem;
+	width: 6rem;
 }
 .activity-table th.activity-bytes {
 	width: 5.5rem;
@@ -147,6 +172,61 @@
 .activity-table button {
 	padding: 6px 10px;
 	min-height: 34px;
+}
+.activity-group-row.is-expanded {
+	background: rgba(255, 255, 255, 0.04);
+}
+.activity-group-row.is-expanded > :first-child {
+	box-shadow: inset 3px 0 0 var(--brand-gold, #d9a441);
+}
+.activity-table .activity-accordion-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	min-height: 0;
+	padding: 2px 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.activity-accordion-toggle svg {
+	flex: none;
+	color: var(--brand-text-soft);
+}
+.activity-group-dest {
+	overflow-wrap: anywhere;
+	font-weight: 600;
+}
+.activity-table .activity-accordion-toggle:hover .activity-group-dest {
+	text-decoration: underline;
+}
+.activity-count-badge {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.5rem;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.1);
+	color: var(--brand-text-soft);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+.activity-child-row {
+	background: rgba(255, 255, 255, 0.02);
+}
+.activity-child-row > :first-child {
+	box-shadow: inset 3px 0 0 rgba(217, 164, 65, 0.45);
+}
+.activity-child-detail {
+	color: var(--brand-text-soft);
 }
 .activity-pager {
 	display: flex;
@@ -208,7 +288,7 @@
 		display: none;
 	}
 	.activity-table th.activity-time {
-		width: 5.25rem;
+		width: 6.5rem;
 	}
 	.activity-table th.activity-outcome {
 		width: 5.75rem;

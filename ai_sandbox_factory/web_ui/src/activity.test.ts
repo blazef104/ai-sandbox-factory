@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	compareActivityByTime,
 	formatBytes,
+	groupActivityByDestination,
 	mergeActivityEvents,
 	parseSseBlock,
 } from "./ActivityView";
@@ -60,5 +61,46 @@ describe("ActivityView helpers", () => {
 		expect(formatBytes(512)).toBe("512 B");
 		expect(formatBytes(2048)).toBe("2.0 KiB");
 		expect(formatBytes(2 * 1024 * 1024)).toBe("2.0 MiB");
+	});
+
+	it("groups events by destination and sorts by most recent child timestamp", () => {
+		const googleOld = makeEvent(1, "google.com:443", "2026-12-29T16:10:01Z");
+		const githubMid = makeEvent(
+			2,
+			"api.github.com:443",
+			"2026-12-29T16:10:05Z",
+		);
+		const googleNew = {
+			...makeEvent(3, "google.com:443", "2026-12-29T16:10:09Z"),
+			outcome: "denied" as const,
+			bytes: 512,
+		};
+		const desc = groupActivityByDestination(
+			[googleOld, githubMid, googleNew],
+			"desc",
+		);
+		expect(desc.map((group) => group.key)).toEqual([
+			"google.com:443",
+			"api.github.com:443",
+		]);
+		expect(desc[0].events.map((event) => event.id)).toEqual([3, 1]);
+		expect(desc[0].totalBytes).toBe(2560);
+		expect(desc[0].outcome).toBe("denied");
+		expect(desc[0].counts).toEqual({
+			allowed: 1,
+			denied: 1,
+			error: 0,
+			info: 0,
+		});
+
+		const asc = groupActivityByDestination(
+			[googleOld, githubMid, googleNew],
+			"asc",
+		);
+		expect(asc.map((group) => group.key)).toEqual([
+			"api.github.com:443",
+			"google.com:443",
+		]);
+		expect(asc[1].events.map((event) => event.id)).toEqual([1, 3]);
 	});
 });
