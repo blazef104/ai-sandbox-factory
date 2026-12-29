@@ -3079,7 +3079,7 @@ def sandbox_command(args, state, parser):
             for name, endpoint in expected.items():
                 if binding['providers'].get(name) != endpoint:
                     raise ValueError(f'Cannot send a key for Web Search provider {name!r}: its running endpoint differs from the reviewed endpoint. Review Web Search again. No keys were sent.')
-            if not hermes:  # Both Hermes origins are fixed in the companion.
+            if not hermes:  # Hermes search origins are fixed in the companion.
                 command += ['--expected-endpoints', json.dumps(expected)]
         changed = {}
         def credential_diagnostic(result):

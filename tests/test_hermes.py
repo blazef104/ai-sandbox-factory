@@ -11,6 +11,15 @@ from ai_sandbox_factory import browser_editor, editor_controls, hermes_chat as c
 
 
 class HermesClient(unittest.TestCase):
+    def test_nous_models_hidden_by_default_with_native_picker_override(self):
+        catalog = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['model_catalog']
+        for saved in ({}, {'model_catalog': {'enabled': False}}, {'model_catalog': None}):
+            self.assertEqual(catalog(saved), {'enabled': False, 'excluded_providers': ['nous']})
+        for exclusions in ([], ['another'], ['nous', 'another']):
+            saved = {'model_catalog': {'excluded_providers': list(exclusions)}}
+            self.assertEqual(catalog(saved), {'enabled': False})
+            self.assertEqual(saved['model_catalog']['excluded_providers'], exclusions)
+
     def test_container_defaults_preserve_native_preferences(self):
         settings = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['container_settings']
         cwd = '/workspace/project'
@@ -53,6 +62,30 @@ class HermesClient(unittest.TestCase):
         search['enabled'] = False
         self.assertFalse(web_access.hermes_routes(config))
 
+    def test_brave_is_an_optional_search_only_route_in_hermes(self):
+        from ai_sandbox_factory import web_access
+        search = web_access.hermes_settings({'enabled': True, 'providers': {
+            'brave': {'has_key': True}, 'exa': {'has_key': True}, 'openai': {'has_key': True}}})
+        selected = {'web_access': search, 'hermes_read_pages': True}
+        config = {'primary_agent': 'hermes', 'options': selected}
+        self.assertEqual(set(search['providers']), {'brave', 'exa'})
+        self.assertEqual(set(web_access.hermes_routes(config)), {'search-exa', 'search-brave'})
+        self.assertTrue(web_access.hermes_page_reading(selected))
+        search['mode'] = 'brave'
+        self.assertFalse(web_access.hermes_page_reading(selected))
+        self.assertEqual(web_access.destinations(search), [('api.search.brave.com', 443)])
+        self.assertEqual(web_access.hermes_routes(config), {'search-brave': {
+            'origin': 'https://api.search.brave.com',
+            'auth': {'type': 'header', 'header': 'x-subscription-token'},
+            'operations': [{'method': 'POST', 'path': '/res/v1/web/search'}],
+        }})
+        search['mode'] = 'exa'
+        self.assertEqual(set(web_access.hermes_routes(config)), {'search-exa'})
+        search['mode'] = 'brave'
+        search['providers']['brave']['has_key'] = False
+        self.assertEqual(web_access.hermes_routes(config), {})
+        self.assertEqual(web_access.destinations(search), [])
+
     def test_model_uses_selected_route_and_rejects_unregistered_destinations(self):
         model = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['model']
         url = 'http://127.0.0.1:19431/r/test/v1'
@@ -67,18 +100,63 @@ class HermesClient(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     model(runtime, settings, {'test': {**row, **change}})
 
-    def test_vision_metadata_is_scoped_to_the_selected_local_model(self):
-        vision = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['vision_settings']
+    def test_local_ports_keep_models_and_capabilities_on_registered_routes(self):
+        launcher = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))
+        local = launcher['local_providers']
+        first = 'http://127.0.0.1:19431/r/local-8000/v1'
+        other = first.replace('8000', '8123')
+        hosted = first.replace('local-8000', 'other')
+        runtime = {'endpoints': {url: 'chat_completions' for url in (first, other, hosted)}}
+        selected = {'default': 'chat', 'base_url': first}
+        providers = {
+            'a': {'baseUrl': first, 'models': [
+                {'id': 'camera', 'input': ['text', 'image'], 'contextWindow': 12000},
+                {'id': 'chat', 'input': ['text']}]},
+            'b': {'baseUrl': other, 'models': [{'id': 'camera', 'reasoning': True, 'contextWindow': 32000}]},
+            'c': {'baseUrl': hosted, 'models': [{'id': 'hosted', 'input': ['text', 'image']}]},
+            'd': {'baseUrl': first.replace('8000', '9999'), 'models': [{'id': 'stale'}]},
+        }
+        rows = local(runtime, selected, providers, {})
+        default = launcher['local_default']
+        self.assertEqual(default(selected, rows, {})['provider'], 'local-8000')
+        manual = {'providers': {'mine': {'api': first + '/', 'models': {'chat': {}}}}}
+        self.assertEqual(default(selected, {}, manual)['provider'], 'mine')
+        self.assertEqual(default(selected, {}, {}), selected)
+        self.assertEqual(list(rows), ['local-8000', 'local-8123'])
+        self.assertEqual(rows['local-8000']['api'], first)
+        self.assertEqual(rows['local-8000']['default_model'], 'chat')
+        self.assertEqual(rows['local-8000']['models'], {
+            'camera': {'supports_vision': True, 'context_length': 12000}, 'chat': {}})
+        self.assertEqual(rows['local-8123']['api'], other)
+        self.assertEqual(rows['local-8123']['models'], {
+            'camera': {'supports_reasoning': True, 'context_length': 32000}})
+        self.assertEqual(rows['local-8123']['name'], 'Local 8123')
+        self.assertEqual(local({'endpoints': {hosted: 'chat_completions'}}, selected, providers, {}), {})
+        self.assertEqual(local(runtime, {'base_url': hosted, 'default': 'hosted'}, providers, {})['local-8000']
+                         ['default_model'], 'camera')
+
+    def test_local_picker_respects_manual_routes_and_legacy_metadata(self):
+        local = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['local_providers']
         url = 'http://127.0.0.1:19431/r/local-8000/v1'
-        providers = {'test': {'baseUrl': url, 'models': [
-            {'id': 'camera', 'input': ['text', 'image']}, {'id': 'chat', 'input': ['text']}]}}
-        selected = {'default': 'camera', 'base_url': url}
-        self.assertEqual(vision(selected, providers), {'custom': {'models': {'camera': {'supports_vision': True}}}})
-        self.assertEqual(vision({**selected, 'default': 'chat'}, providers), {})
-        self.assertEqual(vision({**selected, 'base_url': url.replace('8000', '8001')}, providers), {})
-        other = url.replace('local-8000', 'remote')
-        providers['test']['baseUrl'] = other
-        self.assertEqual(vision({**selected, 'base_url': other}, providers), {})
+        other = url.replace('8000', '8123')
+        runtime = {'endpoints': {url: 'chat_completions', other: 'chat_completions'}}
+        selected = {'default': 'a', 'base_url': url}
+        providers = {'one': {'baseUrl': url, 'models': [{'id': 'a'}]},
+                     'two': {'baseUrl': other, 'models': [{'id': 'b'}]}}
+        saved = {'providers': {'private': {'api': other + '/'},
+                               'custom': {'models': {'a': {}, 'b': {}}}}}
+        rows = local(runtime, selected, providers, saved)
+        self.assertEqual(rows.keys(), {'local-8000', 'custom'})
+        self.assertEqual(rows['custom'], {'enabled': False})
+        self.assertNotIn('enabled', saved['providers']['custom'])
+        saved['providers']['custom']['api'] = 'https://other.invalid'
+        self.assertEqual(local(runtime, selected, providers, saved).keys(), {'local-8000'})
+        taken = {'providers': {'local-8000': {'api': 'https://other.invalid'}},
+                 'custom_providers': [{'name': 'existing', 'base_url': other}]}
+        rows = local(runtime, selected, providers, taken)
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn('local-8000', rows)
+        self.assertEqual(next(iter(rows.values()))['api'], url)
 
     def test_voice_effort_respects_selected_local_model(self):
         voice_chat = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['voice_chat']
