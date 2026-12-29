@@ -11,6 +11,15 @@ from ai_sandbox_factory import browser_editor, editor_controls, hermes_chat as c
 
 
 class HermesClient(unittest.TestCase):
+    def test_nous_models_hidden_by_default_with_native_picker_override(self):
+        catalog = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['model_catalog']
+        for saved in ({}, {'model_catalog': {'enabled': False}}, {'model_catalog': None}):
+            self.assertEqual(catalog(saved), {'enabled': False, 'excluded_providers': ['nous']})
+        for exclusions in ([], ['another'], ['nous', 'another']):
+            saved = {'model_catalog': {'excluded_providers': list(exclusions)}}
+            self.assertEqual(catalog(saved), {'enabled': False})
+            self.assertEqual(saved['model_catalog']['excluded_providers'], exclusions)
+
     def test_container_defaults_preserve_native_preferences(self):
         settings = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['container_settings']
         cwd = '/workspace/project'

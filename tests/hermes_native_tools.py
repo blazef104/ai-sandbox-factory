@@ -6,6 +6,7 @@ import tempfile
 
 from gateway.session_policy import _resolve_toolsets
 from hermes_cli.config import load_config
+from hermes_cli.inventory import build_model_options_payload, load_picker_context
 from hermes_cli.tools_config import _get_platform_tools
 import model_tools
 from agent.web_search_registry import get_active_search_provider
@@ -16,6 +17,11 @@ assert load_config()['tools']['connectors']['enabled'] is False
 assert not connectors_available(entitlement_check=lambda: True)
 assert load_config()['terminal']['backend'] == 'local'
 assert not Path('/opt/pi-security/hermes-terminal.mjs').exists()
+picker = load_picker_context()
+assert 'nous' in picker.excluded_providers
+rows = build_model_options_payload(picker, include_unconfigured=True)['providers']
+assert not any(row['slug'] == 'nous' for row in rows)
+assert any(row['slug'] == picker.current_provider and picker.current_model in row['models'] for row in rows)
 for platform in ('cli', 'webapp'):
     enabled = _get_platform_tools(load_config(), 'cli') if platform == 'cli' else _resolve_toolsets({}, load_config(), platform, False)
     tools = model_tools._select_tool_names(enabled, None, True)

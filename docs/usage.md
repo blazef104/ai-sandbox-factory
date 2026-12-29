@@ -132,6 +132,11 @@ or Settings, for example `8000,8080`. Choose the default in Factory. In the Herm
 provider you already named for the same endpoint keeps its name. Reopen Hermes
 after refreshing the local model list.
 
+Factory hides Nous Portal models in Hermes by default. To show them, set
+`model_catalog.excluded_providers` to an empty list in your Hermes
+`config.yaml`, or leave out `nous` if you already exclude other providers.
+Reopen Hermes to apply the change.
+
 On supported rootless Podman hosts, **Open** launches the Hermes Webapp on this
 computer. Use **Editor → Hermes CLI** for a terminal session. Both use the
 sandbox’s private Hermes home. See [Voice input and output](voice-input.md) for dictation and **Read aloud**.
