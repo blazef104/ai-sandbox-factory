@@ -157,7 +157,7 @@ def _access(draft, agent, selected):
     else:
         providers = web_access.active(selected['web_access'])
         search = 'Search via ' + ', '.join(web_access.SERVICES[p][0] for p in providers) if providers else 'Search off'
-        if providers and agent == 'hermes' and selected['hermes_read_pages']:
+        if agent == 'hermes' and web_access.hermes_page_reading(selected):
             search += ' and provider page reading'
     if groups or draft.get('network') == 'unrestricted':
         access += ' · Sites can receive uploads'

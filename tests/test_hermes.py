@@ -62,6 +62,30 @@ class HermesClient(unittest.TestCase):
         search['enabled'] = False
         self.assertFalse(web_access.hermes_routes(config))
 
+    def test_brave_is_an_optional_search_only_route_in_hermes(self):
+        from ai_sandbox_factory import web_access
+        search = web_access.hermes_settings({'enabled': True, 'providers': {
+            'brave': {'has_key': True}, 'exa': {'has_key': True}, 'openai': {'has_key': True}}})
+        selected = {'web_access': search, 'hermes_read_pages': True}
+        config = {'primary_agent': 'hermes', 'options': selected}
+        self.assertEqual(set(search['providers']), {'brave', 'exa'})
+        self.assertEqual(set(web_access.hermes_routes(config)), {'search-exa', 'search-brave'})
+        self.assertTrue(web_access.hermes_page_reading(selected))
+        search['mode'] = 'brave'
+        self.assertFalse(web_access.hermes_page_reading(selected))
+        self.assertEqual(web_access.destinations(search), [('api.search.brave.com', 443)])
+        self.assertEqual(web_access.hermes_routes(config), {'search-brave': {
+            'origin': 'https://api.search.brave.com',
+            'auth': {'type': 'header', 'header': 'x-subscription-token'},
+            'operations': [{'method': 'POST', 'path': '/res/v1/web/search'}],
+        }})
+        search['mode'] = 'exa'
+        self.assertEqual(set(web_access.hermes_routes(config)), {'search-exa'})
+        search['mode'] = 'brave'
+        search['providers']['brave']['has_key'] = False
+        self.assertEqual(web_access.hermes_routes(config), {})
+        self.assertEqual(web_access.destinations(search), [])
+
     def test_model_uses_selected_route_and_rejects_unregistered_destinations(self):
         model = runpy.run_path(str(Path(browser_editor.__file__).parent / 'containers/hermes/launch.py'))['model']
         url = 'http://127.0.0.1:19431/r/test/v1'
