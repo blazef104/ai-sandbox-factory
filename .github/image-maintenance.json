@@ -1,18 +1,10 @@
 {
-  "checked_at": "2026-12-28T12:22:17.088936+00:00",
-  "candidate_run": "52291885371",
+  "checked_at": "2026-12-29T19:45:26.406004+00:00",
+  "candidate_run": "52597647414",
   "components": {
-    "bases": {
-      "current": "declared base tags",
-      "available": [
-        "docker.io/nousresearch/hermes-agent: sha256:9f8dd7b15c93167a77a9fc0b72eca822d1ff35c322f5cdd0381c3bb18ca3d312"
-      ],
-      "changed": true,
-      "status": "updated"
-    },
     "security": {
-      "current": "dec56f89966842424dccde1a41b89abcb37b2121",
-      "available": "63a3e3c78d6c5a8f5a6ba8aadf512b2e6d6dd1d0",
+      "current": "63a3e3c78d6c5a8f5a6ba8aadf512b2e6d6dd1d0",
+      "available": "33c92046b0b2e39423c6c2a57d0e5bfdd9f90c1b",
       "changed": true,
       "checked_dependencies": {
         "@anthropic-ai/sandbox-runtime": "0.0.84",
@@ -40,14 +32,17 @@
       },
       "status": "updated"
     },
-    "hermes-italian": {
-      "current": "051b131cedc64a146daf76dd29a86ebc00d90022",
-      "available": "da6da14336532db46ec5bf3bb949678080481539",
+    "npm": {
+      "current": "locked packages",
+      "available": [
+        "ai_sandbox_factory/containers/dev/web-access/package.json: compatible dependency lock refreshed"
+      ],
       "changed": true,
+      "release_advisory": false,
       "status": "updated"
     }
   },
-  "base_commit": "35b8585f91280d7d360a4cb972211bbf51feb374",
+  "base_commit": "d93422e899adb4365a4b8f0672f42224ace979c7",
   "review_head": "",
-  "image_index_sha256": "4c0cbdbae3c60d219227f901e73578e785cba40e0b22d51e4b9b834e334b28de"
+  "image_index_sha256": "cd47510094b69bd8e06266b65da4968e1e924618bd954021f618a9081425f6de"
 }
