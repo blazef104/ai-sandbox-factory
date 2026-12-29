@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	activityPage,
 	compareActivityByTime,
 	formatBytes,
 	groupActivityByDestination,
@@ -61,6 +62,44 @@ describe("ActivityView helpers", () => {
 		expect(formatBytes(512)).toBe("512 B");
 		expect(formatBytes(2048)).toBe("2.0 KiB");
 		expect(formatBytes(2 * 1024 * 1024)).toBe("2.0 MiB");
+	});
+
+	it.each([0, 1, 24, 25, 26, 49, 50, 51, 999, 1000])(
+		"pages %i events without gaps or overlaps",
+		(total) => {
+			const rows = Array.from({ length: total }, (_, i) => makeEvent(i));
+			const events = groupActivityByDestination(rows)[0]?.events ?? [];
+			const visible = [];
+			const { pages } = activityPage(events.length, 0);
+			for (let i = 0; i < pages; i++) {
+				const { start, end } = activityPage(events.length, i);
+				expect(end - start).toBeLessThanOrEqual(25);
+				visible.push(...events.slice(start, end));
+			}
+			expect(visible.map((row) => row.id)).toEqual(
+				rows.map((row) => row.id).reverse(),
+			);
+			expect(activityPage(total, pages + 2).current).toBe(pages - 1);
+		},
+	);
+
+	it("keeps equal-time, late and repeated events in chronological order", () => {
+		const a = makeEvent(1, "one");
+		const b = makeEvent(2, "two");
+		const c = makeEvent(3, "one");
+		const snapshot = mergeActivityEvents([], [c, a, c]);
+		const rows = mergeActivityEvents(snapshot, [b]);
+		expect(mergeActivityEvents(rows, [b])).toBe(rows);
+		expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
+		expect(
+			groupActivityByDestination(rows).map((group) => group.latest.id),
+		).toEqual([3, 2]);
+		expect(
+			groupActivityByDestination(rows, "asc").map((group) => group.latest.id),
+		).toEqual([2, 3]);
+		const next = mergeActivityEvents(rows, [makeEvent(4)], 3);
+		expect(next.map((row) => row.id)).toEqual([2, 3, 4]);
+		expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
 	});
 
 	it("groups events by destination and sorts by most recent child timestamp", () => {

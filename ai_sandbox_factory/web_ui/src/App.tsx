@@ -83,6 +83,34 @@ type View =
 			instance?: string;
 	  };
 
+const ACTIVE_PAGE_KEY = "factory-manager-active-page-v1";
+const VALID_PAGES = new Set<Page>([
+	"sandboxes",
+	"activity",
+	"library",
+	"defaults",
+	"jobs",
+	"requests",
+]);
+
+function readSavedPage(): Page {
+	try {
+		const saved = sessionStorage.getItem(ACTIVE_PAGE_KEY);
+		if (saved && VALID_PAGES.has(saved as Page)) return saved as Page;
+	} catch {
+		// Ignore storage access errors and fall back to Sandboxes.
+	}
+	return "sandboxes";
+}
+
+function saveActivePage(page: Page): void {
+	try {
+		sessionStorage.setItem(ACTIVE_PAGE_KEY, page);
+	} catch {
+		// Ignore storage access errors.
+	}
+}
+
 const navigation = [
 	{ id: "sandboxes", label: "Sandboxes", icon: Boxes },
 	{ id: "activity", label: "Activity", icon: Activity },
@@ -112,13 +140,21 @@ export function App() {
 		null,
 	);
 	const [inventory, setInventory] = useState<Inventory | null>(null);
-	const [view, setView] = useState<View>({ kind: "page", page: "sandboxes" });
+	const [view, setView] = useState<View>(() => ({
+		kind: "page",
+		page: readSavedPage(),
+	}));
 	const page: Page =
 		view.kind === "page"
 			? view.page
 			: view.kind === "request"
 				? "requests"
 				: "sandboxes";
+	useEffect(() => {
+		if (view.kind === "page") saveActivePage(view.page);
+		else if (view.kind === "request") saveActivePage("requests");
+		else saveActivePage("sandboxes");
+	}, [view]);
 	const activeRequest = view.kind === "request" ? view : null;
 	const selected = view.kind === "settings" ? view.data : null;
 	const creation = view.kind === "creation" ? view : null;

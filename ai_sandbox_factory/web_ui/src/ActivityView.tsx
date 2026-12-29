@@ -65,8 +65,7 @@ export function compareActivityByTime(
 	a: ActivityEvent,
 	b: ActivityEvent,
 ): number {
-	const diff = eventTimestamp(a.time) - eventTimestamp(b.time);
-	return diff !== 0 ? diff : a.id - b.id;
+	return eventTimestamp(a.time) - eventTimestamp(b.time) || a.id - b.id;
 }
 
 const OUTCOME_PRIORITY: Record<ActivityEvent["outcome"], number> = {
@@ -92,7 +91,10 @@ export function groupActivityByDestination(
 	sortDir: "desc" | "asc" = "desc",
 ): ActivityGroup[] {
 	const map = new Map<string, ActivityEvent[]>();
-	for (const event of events) {
+	// Merged events are chronological. Visit each destination newest first
+	// so Map insertion order also gives us the order of the group headers.
+	for (let i = events.length - 1; i >= 0; i--) {
+		const event = events[i];
 		const key = event.destination || "—";
 		const bucket = map.get(key);
 		if (bucket) bucket.push(event);
@@ -100,10 +102,8 @@ export function groupActivityByDestination(
 	}
 	const groups: ActivityGroup[] = [];
 	for (const [key, items] of map) {
-		const chronological = [...items].sort(compareActivityByTime);
-		const latest = chronological[chronological.length - 1];
-		const ordered =
-			sortDir === "desc" ? [...chronological].reverse() : chronological;
+		const latest = items[0];
+		if (sortDir === "asc") items.reverse();
 		let totalBytes: number | null = null;
 		const counts: Record<ActivityEvent["outcome"], number> = {
 			allowed: 0,
@@ -114,7 +114,7 @@ export function groupActivityByDestination(
 		let worst: ActivityEvent["outcome"] = "info";
 		const sandboxes = new Set<string>();
 		const sources = new Set<string>();
-		for (const item of ordered) {
+		for (const item of items) {
 			if (item.bytes !== null && item.bytes >= 0) {
 				totalBytes = (totalBytes ?? 0) + item.bytes;
 			}
@@ -127,7 +127,7 @@ export function groupActivityByDestination(
 		}
 		groups.push({
 			key,
-			events: ordered,
+			events: items,
 			latest,
 			totalBytes,
 			sandboxes: [...sandboxes],
@@ -136,20 +136,59 @@ export function groupActivityByDestination(
 			counts,
 		});
 	}
-	groups.sort((a, b) =>
-		sortDir === "desc"
-			? compareActivityByTime(b.latest, a.latest)
-			: compareActivityByTime(a.latest, b.latest),
-	);
-	return groups;
+	return sortDir === "asc" ? groups.reverse() : groups;
 }
 
-function groupRowId(prefix: string, key: string): string {
-	let hash = 0;
-	for (let i = 0; i < key.length; i += 1) {
-		hash = (hash * 31 + key.charCodeAt(i)) | 0;
-	}
-	return `${prefix}-group-${(hash >>> 0).toString(36)}`;
+export function activityPage(total: number, page: number) {
+	const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+	const current = Math.min(page, pages - 1);
+	const start = current * PAGE_SIZE;
+	return { current, pages, start, end: Math.min(start + PAGE_SIZE, total) };
+}
+
+function ActivityPager({
+	range,
+	onPage,
+	destination,
+}: {
+	range: ReturnType<typeof activityPage>;
+	onPage: (page: number) => void;
+	destination?: string;
+}) {
+	const { current, pages } = range;
+	if (pages <= 1) return null;
+	return (
+		<nav
+			className="activity-pager"
+			aria-label={
+				destination ? `Events for ${destination}` : "Activity pagination"
+			}
+		>
+			<button
+				type="button"
+				className="activity-page-button"
+				aria-label="Previous page"
+				title="Previous page"
+				disabled={current === 0}
+				onClick={() => onPage(current - 1)}
+			>
+				<ChevronLeft size={18} aria-hidden="true" />
+			</button>
+			<span className="activity-page-label" role="status">
+				Page {current + 1} of {pages}
+			</span>
+			<button
+				type="button"
+				className="activity-page-button"
+				aria-label="Next page"
+				title="Next page"
+				disabled={current === pages - 1}
+				onClick={() => onPage(current + 1)}
+			>
+				<ChevronRight size={18} aria-hidden="true" />
+			</button>
+		</nav>
+	);
 }
 
 export function mergeActivityEvents(
@@ -158,8 +197,22 @@ export function mergeActivityEvents(
 	maxItems = MAX_DISPLAY,
 ): ActivityEvent[] {
 	if (!incoming.length) return current;
+	if (incoming.length === 1) {
+		const event = incoming[0];
+		if (current.some((row) => row.id === event.id)) return current;
+		const last = current[current.length - 1];
+		if (!last || compareActivityByTime(last, event) <= 0) {
+			const next = current.slice(Math.max(0, current.length + 1 - maxItems));
+			next.push(event);
+			return next;
+		}
+	}
 	const seen = new Set(current.map((event) => event.id));
-	const added = incoming.filter((event) => !seen.has(event.id));
+	const added = incoming.filter((event) => {
+		if (seen.has(event.id)) return false;
+		seen.add(event.id);
+		return true;
+	});
 	if (!added.length) return current;
 	const merged = [...current, ...added].sort(compareActivityByTime);
 	return merged.length > maxItems ? merged.slice(-maxItems) : merged;
@@ -193,6 +246,35 @@ function OutcomeBadge({ outcome }: { outcome: ActivityEvent["outcome"] }) {
 	);
 }
 
+function ActivityNotice({
+	message,
+	label,
+	alert = false,
+}: {
+	message: string;
+	label: string;
+	alert?: boolean;
+}) {
+	const [dismissed, setDismissed] = useState("");
+	if (!message || dismissed === message) return null;
+	return (
+		<div
+			className="notice navigation-notice dismissible-notice"
+			role={alert ? "alert" : "status"}
+		>
+			<span>{message}</span>
+			<button
+				type="button"
+				className="dismiss-notice"
+				aria-label={label}
+				onClick={() => setDismissed(message)}
+			>
+				<X size={18} aria-hidden="true" />
+			</button>
+		</div>
+	);
+}
+
 export function ActivityView() {
 	const headingId = useId();
 	const detailTitleId = useId();
@@ -202,11 +284,10 @@ export function ActivityView() {
 	const [unrestricted, setUnrestricted] = useState<string[]>([]);
 	const [streamErrors, setStreamErrors] = useState<string[]>([]);
 	const [activeStreams, setActiveStreams] = useState(0);
-	const [connection, setConnection] = useState<
-		"connecting" | "live" | "paused" | "error"
-	>("connecting");
+	const [connection, setConnection] = useState<"connecting" | "live" | "error">(
+		"connecting",
+	);
 	const [notice, setNotice] = useState("");
-	const [dismissedNotice, setDismissedNotice] = useState("");
 	const [paused, setPaused] = useState(false);
 	const [sandboxFilter, setSandboxFilter] = useState("");
 	const [sourceFilter, setSourceFilter] = useState("");
@@ -214,13 +295,14 @@ export function ActivityView() {
 	const [query, setQuery] = useState("");
 	const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
 	const [grouped, setGrouped] = useState(true);
-	const [expandedKeys, setExpandedKeys] = useState<Set<string>>(
-		() => new Set(),
+	const [expandedPages, setExpandedPages] = useState(
+		() => new Map<string, number>(),
 	);
 	const [page, setPage] = useState(0);
 	const [reconnectKey, setReconnectKey] = useState(0);
 	const [selected, setSelected] = useState<ActivityEvent | null>(null);
 	const detailDialog = useRef<HTMLDialogElement>(null);
+	const sortButton = useRef<HTMLButtonElement>(null);
 	const detailTrigger = useRef<HTMLButtonElement | null>(null);
 	const pausedRef = useRef(paused);
 	pausedRef.current = paused;
@@ -257,13 +339,12 @@ export function ActivityView() {
 
 	useEffect(() => {
 		const controller = new AbortController();
+		if (reconnectKey) setNotice("");
 		let retryTimer: number | undefined;
 		let cancelled = false;
-		const attempt = reconnectKey;
-
 		async function connect() {
-			if (cancelled || attempt < 0) return;
-			setConnection(pausedRef.current ? "paused" : "connecting");
+			if (cancelled) return;
+			setConnection("connecting");
 			try {
 				const response = await fetch("/api/activity/stream?limit=500", {
 					method: "GET",
@@ -286,7 +367,7 @@ export function ActivityView() {
 					);
 				}
 				setNotice("");
-				setConnection(pausedRef.current ? "paused" : "live");
+				setConnection("live");
 				const reader = response.body.getReader();
 				const decoder = new TextDecoder();
 				let buffer = "";
@@ -358,16 +439,17 @@ export function ActivityView() {
 			if (!dialog.open) dialog.showModal();
 		} else {
 			if (dialog.open) dialog.close();
-			if (detailTrigger.current?.isConnected) {
-				detailTrigger.current.focus({ preventScroll: true });
-				detailTrigger.current = null;
+			const trigger = detailTrigger.current;
+			detailTrigger.current = null;
+			if (trigger) {
+				(trigger.isConnected ? trigger : sortButton.current)?.focus();
 			}
 		}
 	}, [selected]);
 
 	const filtered = useMemo(() => {
 		const needle = query.trim().toLocaleLowerCase();
-		const rows = events.filter((event) => {
+		return events.filter((event) => {
 			if (sandboxFilter && event.sandbox !== sandboxFilter) return false;
 			if (sourceFilter && event.source !== sourceFilter) return false;
 			if (outcomeFilter && event.outcome !== outcomeFilter) return false;
@@ -389,52 +471,68 @@ export function ActivityView() {
 			}
 			return true;
 		});
-		return [...rows].sort((a, b) =>
-			sortDir === "desc"
-				? compareActivityByTime(b, a)
-				: compareActivityByTime(a, b),
-		);
-	}, [events, sandboxFilter, sourceFilter, outcomeFilter, query, sortDir]);
+	}, [events, sandboxFilter, sourceFilter, outcomeFilter, query]);
 
 	const groups = useMemo(
 		() => (grouped ? groupActivityByDestination(filtered, sortDir) : []),
 		[filtered, grouped, sortDir],
 	);
 	const totalItems = grouped ? groups.length : filtered.length;
-	const pages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
-	const currentPage = Math.min(page, pages - 1);
-	const visibleRows = useMemo(
-		() =>
-			grouped
-				? []
-				: filtered.slice(
-						currentPage * PAGE_SIZE,
-						(currentPage + 1) * PAGE_SIZE,
-					),
-		[filtered, grouped, currentPage],
-	);
-	const visibleGroups = useMemo(
-		() =>
-			grouped
-				? groups.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
-				: [],
-		[groups, grouped, currentPage],
-	);
-	const toggleGroup = useCallback((key: string) => {
-		setExpandedKeys((current) => {
-			const next = new Set(current);
-			if (next.has(key)) next.delete(key);
-			else next.add(key);
+	const range = activityPage(totalItems, page);
+	const visibleGroups = groups.slice(range.start, range.end);
+	const visibleRows = grouped
+		? []
+		: sortDir === "desc"
+			? filtered
+					.slice(totalItems - range.end, totalItems - range.start)
+					.reverse()
+			: filtered.slice(range.start, range.end);
+
+	function setGroupPage(key: string, index?: number) {
+		setExpandedPages((current) => {
+			const next = new Map(current);
+			if (index === undefined) next.delete(key);
+			else next.set(key, index);
 			return next;
 		});
-	}, []);
-	const displayState = paused
-		? "paused"
-		: connection === "live"
-			? "live"
-			: connection === "error"
-				? "error"
-				: "connecting";
+	}
+
+	function renderEvent(row: ActivityEvent) {
+		return (
+			<tr key={row.id} className={grouped ? "activity-child-row" : undefined}>
+				<td className="activity-time">
+					<span className={grouped ? "activity-child-time" : undefined}>
+						{formatTime(row.time)}
+					</span>
+				</td>
+				<td className="activity-sandbox">{row.sandbox}</td>
+				<td className="activity-source">
+					{sourceLabels[row.source] || row.source}
+				</td>
+				<td className="activity-destination">
+					{row.method && <span className="activity-method">{row.method}</span>}
+					{(grouped && row.detail) || row.destination || "—"}
+				</td>
+				<td className="activity-outcome">
+					<OutcomeBadge outcome={row.outcome} />
+				</td>
+				<td className="activity-status">{row.status ?? "—"}</td>
+				<td className="activity-bytes">{formatBytes(row.bytes)}</td>
+				<td className="activity-action">
+					<button
+						type="button"
+						onClick={(event) => {
+							detailTrigger.current = event.currentTarget;
+							setSelected(row);
+						}}
+					>
+						View
+					</button>
+				</td>
+			</tr>
+		);
+	}
+	const displayState = paused ? "paused" : connection;
 	const stateLabel =
 		displayState === "live"
 			? `Live · ${activeStreams} ${activeStreams === 1 ? "stream" : "streams"}`
@@ -443,7 +541,6 @@ export function ActivityView() {
 				: displayState === "error"
 					? "Disconnected"
 					: "Connecting…";
-	const visibleNotice = notice && dismissedNotice !== notice ? notice : "";
 
 	return (
 		<section aria-labelledby={headingId} className="activity-view">
@@ -451,40 +548,28 @@ export function ActivityView() {
 				Live external activity
 			</h2>
 
-			{visibleNotice ? (
-				<div
-					className="notice navigation-notice dismissible-notice"
-					role="alert"
-				>
-					<span>{visibleNotice}</span>
-					<button
-						type="button"
-						className="dismiss-notice"
-						aria-label="Dismiss activity notice"
-						onClick={() => setDismissedNotice(visibleNotice)}
-					>
-						<X size={18} aria-hidden="true" />
-					</button>
-				</div>
-			) : null}
-
-			{unrestricted.length ? (
-				<div className="notice navigation-notice" role="status">
-					<span>
-						Unrestricted networking bypasses the egress gateway for{" "}
-						<strong>{unrestricted.join(", ")}</strong>. Direct traffic from
-						those containers does not appear here.
-					</span>
-				</div>
-			) : null}
-
-			{streamErrors.length ? (
-				<div className="notice navigation-notice" role="status">
-					<span>
-						Some sandboxes could not be monitored: {streamErrors.join(" · ")}
-					</span>
-				</div>
-			) : null}
+			<ActivityNotice
+				key={reconnectKey}
+				label="Dismiss activity notice"
+				alert
+				message={notice}
+			/>
+			<ActivityNotice
+				label="Dismiss networking notice"
+				message={
+					unrestricted.length
+						? `Unrestricted networking bypasses the egress gateway for ${unrestricted.join(", ")}. Direct traffic from those containers does not appear here.`
+						: ""
+				}
+			/>
+			<ActivityNotice
+				label="Dismiss monitoring notice"
+				message={
+					streamErrors.length
+						? `Some sandboxes could not be monitored: ${streamErrors.join(" · ")}`
+						: ""
+				}
+			/>
 
 			<div className="activity-toolbar">
 				<label>
@@ -552,6 +637,7 @@ export function ActivityView() {
 				<div className="activity-actions">
 					<button
 						type="button"
+						aria-label="Group by destination"
 						aria-pressed={grouped}
 						onClick={() => {
 							setGrouped((current) => !current);
@@ -590,7 +676,6 @@ export function ActivityView() {
 						<button
 							type="button"
 							onClick={() => {
-								setDismissedNotice("");
 								setReconnectKey((key) => key + 1);
 							}}
 						>
@@ -606,13 +691,7 @@ export function ActivityView() {
 					{stateLabel}
 				</span>
 				<span role="status">
-					{totalItems
-						? `${currentPage * PAGE_SIZE + 1}–${Math.min(
-								(currentPage + 1) * PAGE_SIZE,
-								totalItems,
-							)}`
-						: "0"}{" "}
-					of {totalItems}{" "}
+					{totalItems ? `${range.start + 1}–${range.end}` : "0"} of {totalItems}{" "}
 					{grouped
 						? `${totalItems === 1 ? "destination" : "destinations"} (${filtered.length} ${filtered.length === 1 ? "event" : "events"})`
 						: "events"}
@@ -630,6 +709,7 @@ export function ActivityView() {
 							>
 								<button
 									type="button"
+									ref={sortButton}
 									className="activity-sort-button"
 									aria-label={
 										sortDir === "desc"
@@ -673,200 +753,126 @@ export function ActivityView() {
 						</tr>
 					</thead>
 					<tbody>
-						{grouped ? (
-							visibleGroups.length ? (
-								visibleGroups.map((group) => {
-									const expanded = expandedKeys.has(group.key);
-									const panelPrefix = groupRowId(headingId, group.key);
-									const mixedNote =
-										group.counts.denied || group.counts.error
-											? [
-													group.counts.allowed
-														? `${group.counts.allowed} allowed`
-														: "",
-													group.counts.denied
-														? `${group.counts.denied} denied`
-														: "",
-													group.counts.error
-														? `${group.counts.error} error`
-														: "",
-												]
-													.filter(Boolean)
-													.join(", ")
-											: undefined;
-									return (
-										<Fragment key={group.key}>
-											<tr
-												className={
+						{visibleGroups.map((group) => {
+							const groupPage = expandedPages.get(group.key);
+							const expanded = groupPage !== undefined;
+							const toggle = () =>
+								setGroupPage(group.key, expanded ? undefined : 0);
+							const children = activityPage(
+								group.events.length,
+								groupPage ?? 0,
+							);
+							const mixedNote =
+								group.counts.denied || group.counts.error
+									? [
+											group.counts.allowed
+												? `${group.counts.allowed} allowed`
+												: "",
+											group.counts.denied
+												? `${group.counts.denied} denied`
+												: "",
+											group.counts.error ? `${group.counts.error} error` : "",
+										]
+											.filter(Boolean)
+											.join(", ")
+									: undefined;
+							return (
+								<Fragment key={group.key}>
+									<tr
+										className={
+											expanded
+												? "activity-group-row is-expanded"
+												: "activity-group-row"
+										}
+									>
+										<td className="activity-time">
+											<button
+												type="button"
+												className="activity-time-toggle"
+												aria-expanded={expanded}
+												aria-label={
 													expanded
-														? "activity-group-row is-expanded"
-														: "activity-group-row"
+														? `Collapse ${group.key}`
+														: `Expand ${group.key}`
 												}
+												onClick={toggle}
 											>
-												<td className="activity-time">
-													<button
-														type="button"
-														className="activity-time-toggle"
-														aria-expanded={expanded}
-														aria-controls={`${panelPrefix}-0`}
-														aria-label={
-															expanded
-																? `Collapse ${group.key}`
-																: `Expand ${group.key}`
-														}
-														onClick={() => toggleGroup(group.key)}
-													>
-														{expanded ? (
-															<ChevronDown size={15} aria-hidden="true" />
-														) : (
-															<ChevronRight size={15} aria-hidden="true" />
-														)}
-														<span>{formatTime(group.latest.time)}</span>
-													</button>
-												</td>
-												<td className="activity-sandbox">
-													{group.sandboxes.length === 1
-														? group.sandboxes[0]
-														: `${group.sandboxes.length} sandboxes`}
-												</td>
-												<td className="activity-source">
-													{group.sources.length === 1
-														? sourceLabels[group.sources[0]] || group.sources[0]
-														: `${group.sources.length} sources`}
-												</td>
-												<td className="activity-destination">
-													<button
-														type="button"
-														className="activity-accordion-toggle"
-														aria-expanded={expanded}
-														aria-controls={`${panelPrefix}-0`}
-														onClick={() => toggleGroup(group.key)}
-													>
-														<span className="activity-group-dest">
-															{group.key}
-														</span>
-														<span
-															className="activity-count-badge"
-															title={`${group.events.length} ${group.events.length === 1 ? "connection" : "connections"}`}
-														>
-															{group.events.length}
-														</span>
-													</button>
-												</td>
-												<td className="activity-outcome" title={mixedNote}>
-													<OutcomeBadge outcome={group.outcome} />
-												</td>
-												<td className="activity-status">
-													{group.events.length === 1
-														? (group.latest.status ?? "—")
-														: "—"}
-												</td>
-												<td className="activity-bytes">
-													{formatBytes(group.totalBytes)}
-												</td>
-												<td className="activity-action">—</td>
-											</tr>
-											{expanded
-												? group.events.map((row, index) => (
-														<tr
-															key={row.id}
-															id={index === 0 ? `${panelPrefix}-0` : undefined}
-															className="activity-child-row"
-														>
-															<td className="activity-time">
-																<span className="activity-child-time">
-																	{formatTime(row.time)}
-																</span>
-															</td>
-															<td className="activity-sandbox">
-																{row.sandbox}
-															</td>
-															<td className="activity-source">
-																{sourceLabels[row.source] || row.source}
-															</td>
-															<td className="activity-destination activity-child-detail">
-																{row.method ? (
-																	<span className="activity-method">
-																		{row.method}
-																	</span>
-																) : null}
-																<span>
-																	{row.detail || row.destination || "—"}
-																</span>
-															</td>
-															<td className="activity-outcome">
-																<OutcomeBadge outcome={row.outcome} />
-															</td>
-															<td className="activity-status">
-																{row.status ?? "—"}
-															</td>
-															<td className="activity-bytes">
-																{formatBytes(row.bytes)}
-															</td>
-															<td className="activity-action">
-																<button
-																	type="button"
-																	onClick={(event) => {
-																		detailTrigger.current = event.currentTarget;
-																		setSelected(row);
-																	}}
-																>
-																	View
-																</button>
-															</td>
-														</tr>
-													))
-												: null}
-										</Fragment>
-									);
-								})
-							) : (
-								<tr>
-									<td colSpan={8}>
-										{events.length
-											? "No events match the current filters."
-											: "No external activity captured yet. Start a restricted sandbox to see gateway and companion connections here."}
-									</td>
-								</tr>
-							)
-						) : visibleRows.length ? (
-							visibleRows.map((row) => (
-								<tr key={row.id}>
-									<td className="activity-time">{formatTime(row.time)}</td>
-									<td className="activity-sandbox">{row.sandbox}</td>
-									<td className="activity-source">
-										{sourceLabels[row.source] || row.source}
-									</td>
-									<td className="activity-destination">
-										{row.method ? (
-											<span className="activity-method">{row.method}</span>
-										) : null}
-										{row.destination || "—"}
-									</td>
-									<td className="activity-outcome">
-										<OutcomeBadge outcome={row.outcome} />
-									</td>
-									<td className="activity-status">{row.status ?? "—"}</td>
-									<td className="activity-bytes">{formatBytes(row.bytes)}</td>
-									<td className="activity-action">
-										<button
-											type="button"
-											onClick={(event) => {
-												detailTrigger.current = event.currentTarget;
-												setSelected(row);
-											}}
-										>
-											View
-										</button>
-									</td>
-								</tr>
-							))
-						) : (
+												{expanded ? (
+													<ChevronDown size={15} aria-hidden="true" />
+												) : (
+													<ChevronRight size={15} aria-hidden="true" />
+												)}
+												<span>{formatTime(group.latest.time)}</span>
+											</button>
+										</td>
+										<td className="activity-sandbox">
+											{group.sandboxes.length === 1
+												? group.sandboxes[0]
+												: `${group.sandboxes.length} sandboxes`}
+										</td>
+										<td className="activity-source">
+											{group.sources.length === 1
+												? sourceLabels[group.sources[0]] || group.sources[0]
+												: `${group.sources.length} sources`}
+										</td>
+										<td className="activity-destination">
+											<button
+												type="button"
+												className="activity-accordion-toggle"
+												aria-expanded={expanded}
+												onClick={toggle}
+											>
+												<span className="activity-group-dest">{group.key}</span>
+												<span
+													className="activity-count-badge"
+													title={`${group.events.length} ${group.events.length === 1 ? "connection" : "connections"}`}
+												>
+													{group.events.length}
+												</span>
+											</button>
+										</td>
+										<td className="activity-outcome" title={mixedNote}>
+											<OutcomeBadge outcome={group.outcome} />
+										</td>
+										<td className="activity-status">
+											{group.events.length === 1
+												? (group.latest.status ?? "—")
+												: "—"}
+										</td>
+										<td className="activity-bytes">
+											{formatBytes(group.totalBytes)}
+										</td>
+										<td className="activity-action">—</td>
+									</tr>
+									{expanded && children.pages > 1 && (
+										<tr>
+											<td colSpan={8}>
+												<ActivityPager
+													range={children}
+													destination={group.key}
+													onPage={(index) => setGroupPage(group.key, index)}
+												/>
+											</td>
+										</tr>
+									)}
+									{expanded &&
+										group.events
+											.slice(children.start, children.end)
+											.map(renderEvent)}
+								</Fragment>
+							);
+						})}
+						{visibleRows.map(renderEvent)}
+						{!totalItems && (
 							<tr>
 								<td colSpan={8}>
 									{events.length
 										? "No events match the current filters."
-										: "No external activity captured yet. Start a restricted sandbox to see gateway and companion connections here."}
+										: connection === "connecting"
+											? "Connecting to activity streams…"
+											: connection === "error"
+												? "Activity unavailable. Choose Reconnect to try again."
+												: "No external activity captured yet. Start a restricted sandbox to see gateway and companion connections here."}
 								</td>
 							</tr>
 						)}
@@ -874,35 +880,7 @@ export function ActivityView() {
 				</table>
 			</div>
 
-			{pages > 1 ? (
-				<nav className="pager activity-pager" aria-label="Activity pagination">
-					<button
-						type="button"
-						className="activity-page-button"
-						aria-label="Previous page"
-						title="Previous page"
-						disabled={currentPage === 0}
-						onClick={() => setPage((current) => Math.max(0, current - 1))}
-					>
-						<ChevronLeft size={18} aria-hidden="true" />
-					</button>
-					<span className="activity-page-label">
-						Page {currentPage + 1} of {pages}
-					</span>
-					<button
-						type="button"
-						className="activity-page-button"
-						aria-label="Next page"
-						title="Next page"
-						disabled={currentPage >= pages - 1}
-						onClick={() =>
-							setPage((current) => Math.min(pages - 1, current + 1))
-						}
-					>
-						<ChevronRight size={18} aria-hidden="true" />
-					</button>
-				</nav>
-			) : null}
+			<ActivityPager range={range} onPage={setPage} />
 
 			<dialog
 				ref={detailDialog}
