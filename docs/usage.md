@@ -517,6 +517,11 @@ stay outside Activity. Choose **All public websites** only if you want public
 web access through the gateway with direct external connections blocked.
 Updating Factory does not change your network mode.
 
+**Pi local models.** To pick up newly detected reasoning levels, apply the
+**Main agent sandbox** update, run `/local-models refresh` in Pi and reselect
+the model with `/model`. Gufo NemoChonk Nano 95B A7B offers Low, High and Max.
+Custom thinking settings take precedence.
+
 ### Installation methods
 
 `ai-sandbox-factory --version` shows the installed Factory version. With pipx,
