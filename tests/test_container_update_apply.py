@@ -98,6 +98,8 @@ class ContainerUpdateApplyTests(unittest.TestCase):
                             apply.apply(config, state, plan)
                     else:
                         apply.apply(config, state, plan)
+                self.assertEqual([row['outcome'] for row in apply.activity.history(state)],
+                                 [] if fail else ['updated'])
                 start_services.assert_not_called()
                 saved = json.loads((state / 'config.json').read_text())
                 self.assertFalse((state / 'profile-preparation').exists())
@@ -218,6 +220,7 @@ class ContainerUpdateApplyTests(unittest.TestCase):
                     with self.assertRaises(apply.updating.UpdateCancelled if failure == 'cancel' else ValueError):
                         apply.apply(config, Path(directory), reviewed, apply_gate=gate)
                     transaction.assert_not_called()
+                    self.assertFalse(apply.activity.history(directory))
 
     def test_stopped_helper_only_update_restores_its_state_and_checks_identity_before_publishing(self):
         config = {'name': 'fixture', 'engine': 'podman', 'image_refs': {'gateway': 'image-new'},
@@ -239,6 +242,8 @@ class ContainerUpdateApplyTests(unittest.TestCase):
                 self.assertEqual(run.call_args_list[0].args[0][:3], ['podman', 'rename', 'old'])
                 run.assert_called_with(['podman', 'stop', 'new'])
                 publish.assert_called_once_with(config, state, roles_updated=['gateway'])
+                record, = apply.activity.history(state)
+                self.assertEqual((record['outcome'], record['target']), ('updated', 'Containers · Network gateways'))
                 up.assert_not_called()
 
     def test_builtin_postgres_service_image_change_uses_journal_and_candidate_readiness_before_workspace(self):

@@ -30,6 +30,7 @@ from .settings_transfer_ui import SettingsTransfer
 from .service_data_ui import SavedServiceData
 from . import chat_history
 from .sandbox_jobs import CreationJob, Job, RebuildJob
+from .activity_ui import RecentActivity
 from .sandbox_jobs_ui import JobDetails, JobsMenu
 from .chat_history_ui import ChatTransfer, DeleteSandbox, EXPORT, IMPORT
 from .advisors_ui import AdvisorChoices
@@ -1202,6 +1203,7 @@ class MoreActions(ChoiceMenu[Optional[str]]):
             related.append(('Chat history…', 'chats'))
             self.pages['chats'] = ('Chat history', [(f'{EXPORT}…', 'export-chats'), (f'{IMPORT}…', 'import-chats'),
                                                    ('Continue in another sandbox…', 'copy-chat')])
+        related.append(('Activity…', 'activity'))
         related.append(('Troubleshooting…', 'diagnostics'))
         if count := len(sandbox_alerts(record)):
             related.append((f'Alerts ({count})', 'alerts'))
@@ -5389,6 +5391,7 @@ class Cockpit(App):
             with Horizontal(classes='buttons', id='home-sandbox-actions'):
                 yield Button('Settings', id='settings')
                 yield Button('Actions…', id='more')
+                yield Button('Activity…', id='all-activity')
                 yield Button('Jobs… (0)', id='jobs')
         yield Footer()
 
@@ -6156,6 +6159,9 @@ class Cockpit(App):
         if action == 'import-settings':
             self.push_screen(SettingsTransfer())
             return
+        if action == 'all-activity':
+            self.push_screen(RecentActivity())
+            return
         if action == 'jobs':
             self.action_jobs()
             return
@@ -6186,7 +6192,7 @@ class Cockpit(App):
             return
         name, config = record['name'], record['config']
         running_job = self.active_job(name)
-        if running_job and action not in ('more', 'logs', 'containers', 'profile-guide', 'profile-information', 'alerts', 'settings-request'):
+        if running_job and action not in ('more', 'activity', 'logs', 'containers', 'profile-guide', 'profile-information', 'alerts', 'settings-request'):
             self.show_job(running_job)
             return
         if action == 'refresh-creation':
@@ -6324,10 +6330,11 @@ class Cockpit(App):
             from .session_transfer_ui import ContinueChat
             self.push_screen(ContinueChat(name))
         elif action == 'delete':
-            self.push_screen(DeleteSandbox(name, has_config=bool(config.get('engine')), agent=coding_agent(config),
+            screen = DeleteSandbox(name, has_config=bool(config.get('engine')), agent=coding_agent(config),
                                            services=list(profile_services.selected(config)),
                                            retained_volumes=config.get('profile_service_retained_volumes', []),
-                                           on_choice=lambda yes: self.operation('Deleting ' + name, ['delete', name]) if yes else None))
+                                           on_choice=lambda yes: self.operation('Deleting ' + name, screen.command()) if yes else None)
+            self.push_screen(screen)
         elif action == 'pi':
             self.launch_client(name, 'pi')
         elif action == 'shell':
@@ -6345,6 +6352,8 @@ class Cockpit(App):
         elif action == 'connections':
             args = ['exec', name, '--', 'pi', 'mcp', 'list']
             self.operation('Checking configured MCP connections', args)
+        elif action == 'activity':
+            self.push_screen(RecentActivity(name))
         elif action == 'logs':
             def logs(log):
                 result = subprocess.run([config['engine'], 'logs', '--tail', '100', sandbox.names(config)[0]],

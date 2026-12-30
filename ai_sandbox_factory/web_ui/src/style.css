@@ -1396,7 +1396,7 @@
 	}
 	:where(.global-rail nav) {
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: 4px;
 	}
 	:where(.global-rail nav button) {
@@ -1408,6 +1408,11 @@
 		font-size: 14px;
 		border-left: 0;
 		border-bottom: 3px solid transparent;
+	}
+	@media (max-width: 459px) {
+		:where(.global-rail nav button span) {
+			display: none;
+		}
 	}
 	:where(.global-rail nav button.selected) {
 		border-bottom-color: var(--brand-gold);

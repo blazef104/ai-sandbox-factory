@@ -23,7 +23,7 @@ DIAGNOSTIC_BYTES = 65536
 
 
 def digest(plan):
-    return manager_jobs.digest({key: plan[key] for key in ('action', 'containers', 'editor_revision', 'maintenance', 'installation', 'service_data') if key in plan})
+    return manager_jobs.digest({key: plan[key] for key in ('action', 'containers', 'editor_revision', 'maintenance', 'installation', 'service_data', 'preserve_activity') if key in plan})
 
 
 def diagnostic(text):
@@ -104,6 +104,8 @@ def preview(application, name, body, session):
     data_review = body.get('action') in manager_service_data.ACTIONS if isinstance(body.get('action'), str) else False
     shapes = (({'action', 'instance', 'values'},) if data_review else
               ({'action', 'instance', 'packages'},) if package_review else ({'action'}, {'action', 'instance'}))
+    if body.get('action') == 'delete' and type(body.get('preserve_activity')) is bool:
+        shapes = tuple(keys | {'preserve_activity'} for keys in shapes)
     if (set(body) not in shapes or not isinstance(body['action'], str)
             or body['action'] not in ACTIONS):
         raise ValueError('Choose Start, Stop, Open, Delete or a listed maintenance action for this sandbox.')
@@ -144,9 +146,15 @@ def preview(application, name, body, session):
         kept = ['Host workspace files are kept.', 'Web drafts and saved job results are kept.']
         if action == 'delete':
             kept = ['Your workspace files, web drafts and saved job results.']
+            plan['preserve_activity'] = body.get('preserve_activity', False)
+            if plan['preserve_activity']:
+                kept.append('Recent lifecycle, network and permission history in Activity → Saved.')
+            else:
+                summary.append('Lifecycle, network and permission history for this sandbox.')
         else:
             kept.insert(0, 'Private home, saved conversations and service data are kept.')
-        completion = ('Packages installed.' if package_review else
+        completion = (f'Activity saved and {name} deleted.' if plan.get('preserve_activity') else
+                      'Packages installed.' if package_review else
                       'Service data exported to ' + plan['service_data']['destination']['path'] + '.'
                       if action == 'service-data-export' else f'{title} completed for {name}.')
         record = {'id': key, 'kind': 'lifecycle', 'root': application.store.identity,
@@ -323,7 +331,10 @@ def execute(root, key, fd):
                 elif action == 'repair':
                     service.diagnose(job['name'], repair=True)
                 elif action in ('stop', 'delete'):
-                    service.run(['down' if action == 'stop' else 'delete', job['name']], lambda line: print(line, flush=True))
+                    command = ['down' if action == 'stop' else 'delete', job['name']]
+                    if action == 'delete' and saved['plan'].get('preserve_activity'):
+                        command.append('--preserve-activity')
+                    service.run(command, lambda line: print(line, flush=True))
                 elif action == manager_packages.ACTION:
                     if not manager_packages.install(store, job, saved['plan'], config):
                         steps[-1]['status'] = 'cancelled'

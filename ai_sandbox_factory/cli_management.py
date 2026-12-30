@@ -249,6 +249,51 @@ def inspect_sandbox(args):
     emit(args, value[args.section] if args.section != 'all' else value)
 
 
+def activity(args):
+    from . import activity_archive, recent_activity
+    root = service(args).state
+    action = args.activity_action
+    if action == 'remove':
+        emit(args, activity_archive.remove(root, args.id, args.confirm))
+    elif action == 'list':
+        data = activity_archive.listing(root, search=args.search, number=args.page)
+        lines = [*data['errors'], *(f"{row['id']}  {row['time']}  {row['name']}  {row['count']} records"
+                                    for row in data['rows'])]
+        lines.append(f"{data['total']} saved copies · Page {data['page']}")
+        emit(args, data if args.json else '\n'.join(lines))
+    else:
+        data = recent_activity.query(root, name=getattr(args, 'sandbox', ''), saved=getattr(args, 'id', ''),
+                                     kind=args.type, search=args.search, outcome=args.outcome, number=args.page)
+        emit(args, data if args.json else recent_activity.display(data))
+
+
+def activity_commands(sub):
+    from . import recent_activity
+
+    def filters(cmd, *, listing=False):
+        cmd.add_argument('--search', default='')
+        cmd.add_argument('--page', type=int, default=1)
+        cmd.add_argument('--json', action='store_true')
+        if not listing:
+            cmd.add_argument('--type', choices=tuple(recent_activity.OUTCOMES), default='')
+            cmd.add_argument('--outcome', default='', help='Filter by exact outcome')
+
+    cmd = sub.add_parser('activity', help='Show sandbox lifecycle, gateway connections and permission requests')
+    cmd.set_defaults(cli_handler=activity, activity_action='recent')
+    cmd.add_argument('--sandbox', default='')
+    filters(cmd)
+    saved = cmd.add_subparsers().add_parser('saved', help='Manage saved activity copies')
+    actions = saved.add_subparsers(dest='activity_action', required=True)
+    filters(actions.add_parser('list'), listing=True)
+    show = actions.add_parser('show')
+    show.add_argument('id')
+    filters(show)
+    remove = actions.add_parser('remove')
+    remove.add_argument('id')
+    remove.add_argument('--confirm', required=True, help='Repeat the saved copy ID to confirm removal')
+    remove.add_argument('--json', action='store_true')
+
+
 def logs(args):
     from . import container_logs
     manager = service(args)
@@ -343,6 +388,7 @@ def register(sub):
     p = sub.add_parser('show', aliases=['inspect'], help='Inspect settings, profiles, containers, alerts and container updates without starting the sandbox')
     p.add_argument('name'); p.add_argument('--section', choices=('all','settings','profile','containers','alerts','commands','updates','controls'), default='all')
     p.add_argument('--guide', action='store_true'); p.add_argument('--json', action='store_true'); p.set_defaults(cli_handler=inspect_sandbox)
+    activity_commands(sub)
     p = sub.add_parser('logs', help='Read a sandbox container’s logs')
     p.add_argument('name'); p.add_argument('--container'); p.add_argument('--tail', type=int); p.add_argument('--follow', action='store_true'); p.set_defaults(cli_handler=logs)
     p = sub.add_parser('self-update', help='Check for or install a Factory update')

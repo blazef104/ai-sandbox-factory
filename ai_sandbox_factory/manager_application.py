@@ -62,6 +62,31 @@ class Application:
         with self.sandbox(name, body['instance']):
             return self.service.diagnose(name)
 
+    def activity(self, body):
+        from . import recent_activity, activity_archive
+        root = self.store.root
+        if body.get('view') == 'saved' and set(body) <= {'view', 'search', 'number'}:
+            return activity_archive.listing(root, search=body.get('search', ''), number=body.get('number', 1))
+        allowed = {'name', 'identity', 'kind', 'outcome', 'search', 'number', 'saved', 'instance'}
+        if set(body) - allowed or any(not isinstance(value, str) for key, value in body.items() if key != 'number'):
+            raise ValueError('Invalid activity filters.')
+        filters = dict(body)
+        instance = filters.pop('instance', '')
+        if instance:
+            state = self.state(filters.get('name', ''))
+            if sandbox_instance(state) != identifier(instance):
+                raise ValueError('Sandbox changed. Reopen Activity.')
+        result = recent_activity.query(root, **filters)
+        if instance and sandbox_instance(state) != instance:
+            raise ValueError('Sandbox changed. Reopen Activity.')
+        return result
+
+    def remove_activity(self, body):
+        from . import activity_archive
+        if set(body) != {'id', 'confirmation'}:
+            raise ValueError('Confirm one saved copy to delete.')
+        return activity_archive.remove(self.store.root, identifier(body['id']), identifier(body['confirmation']))
+
     def diagnostics(self, name):
         from . import manager_diagnostics
         return manager_diagnostics.metadata(self, name)

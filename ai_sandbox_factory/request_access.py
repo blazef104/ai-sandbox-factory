@@ -184,8 +184,8 @@ def _owned(config, root):
     return value
 
 
-def control(config, root, value, *, starting=False):
-    name = names(config, root)[0]
+def control(config, root, value, *, starting=False, container_id=None):
+    name = container_id or names(config, root)[0]
     argv = [config['engine'], 'exec', '-i', name, 'python3', '-B', '/app/request_receive.py']
     if starting:
         argv.append('--starting')
@@ -481,8 +481,8 @@ def prepare(config, state, workspace, image):
     return mounts
 
 
-def disable(config, state):
-    """Revoke the namespace before destructive sandbox teardown begins."""
+def prepare_for_delete(config, state):
+    """Make an existing ledger reachable without withdrawing access."""
     from . import sandbox
     value = enrollment(config, state)
     if value is None:
@@ -499,7 +499,15 @@ def disable(config, state):
             current = ensure(config, root)
         if not current['State']['Running']:
             sandbox.run([config['engine'], 'start', current['Id']], capture=True)
-        control(config, root, {'operation': 'disable', 'instance': value['instance']}, starting=True)
+        return value
+
+
+def disable(config, state):
+    root = Path(state).parent
+    with operation_locks.request_receiver(identity(config, root)):
+        value = prepare_for_delete(config, state)
+        if value:
+            control(config, root, {'operation': 'disable', 'instance': value['instance']}, starting=True)
 
 
 def forget(config, state):

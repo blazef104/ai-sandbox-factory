@@ -1,4 +1,5 @@
 import {
+	Activity,
 	Bell,
 	BookOpen,
 	Boxes,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionMenu } from "./ActionMenu";
+import { ActivityView } from "./ActivityView";
 import { ApplicationUpdate } from "./ApplicationUpdate";
 import {
 	APIError,
@@ -52,13 +54,15 @@ import { TransfersView } from "./TransfersView";
 import type { Inventory, Job, Sandbox, SettingsData } from "./types";
 import { useSandboxOpen } from "./useSandboxOpen";
 
-type Page = "sandboxes" | "library" | "defaults" | "jobs" | "requests";
+type Page =
+	"activity" | "sandboxes" | "library" | "defaults" | "jobs" | "requests";
 type View =
 	| { kind: "page"; page: Page; skillDiscovery?: string; updatesFor?: string }
 	| { kind: "request"; name: string; id: string }
 	| { kind: "settings"; data: SettingsData }
 	| { kind: "service-setup"; data: SettingsData; tab: ServiceTab }
 	| { kind: "creation"; source: string }
+	| { kind: "activity"; name: string; instance: string; saved?: boolean }
 	| { kind: "diagnostics"; name: string }
 	| { kind: "transfers" | "chat-copy"; name: string; instance: string }
 	| {
@@ -82,6 +86,7 @@ type View =
 
 const navigation = [
 	{ id: "sandboxes", label: "Sandboxes", icon: Boxes },
+	{ id: "activity", label: "Activity", icon: Activity },
 	{ id: "library", label: "Library", icon: BookOpen },
 	{ id: "defaults", label: "Defaults", icon: Settings2 },
 	{ id: "jobs", label: "Jobs", icon: ListTodo },
@@ -114,7 +119,9 @@ export function App() {
 			? view.page
 			: view.kind === "request"
 				? "requests"
-				: "sandboxes";
+				: view.kind === "activity"
+					? "activity"
+					: "sandboxes";
 	const activeRequest = view.kind === "request" ? view : null;
 	const selected = view.kind === "settings" ? view.data : null;
 	const creation = view.kind === "creation" ? view : null;
@@ -817,6 +824,15 @@ export function App() {
 						onBack={() => void navigate("sandboxes")}
 						onJob={showJob}
 					/>
+				) : page === "activity" ? (
+					<ActivityView
+						startSaved={view.kind === "activity" && view.saved}
+						key={view.kind === "activity" ? view.instance : "all"}
+						name={view.kind === "activity" ? view.name : ""}
+						instance={view.kind === "activity" ? view.instance : ""}
+						onRequest={(name, id) => void openRequest({ name, id })}
+						onBack={() => void navigate("sandboxes")}
+					/>
 				) : view.kind === "diagnostics" ? (
 					<DiagnosticsView
 						key={view.name}
@@ -1169,6 +1185,21 @@ export function App() {
 																						},
 																					]
 																				: []),
+																			...(row.instance
+																				? [
+																						{
+																							label: "Activity",
+																							onSelect: () => {
+																								if (row.instance)
+																									void transition({
+																										kind: "activity",
+																										name: row.name,
+																										instance: row.instance,
+																									});
+																							},
+																						},
+																					]
+																				: []),
 																			{
 																				label: "Troubleshooting",
 																				onSelect: () => {
@@ -1358,6 +1389,14 @@ export function App() {
 							)
 						) : page === "jobs" ? (
 							<JobsView
+								onSavedActivity={(name) =>
+									void transition({
+										kind: "activity",
+										name,
+										instance: "",
+										saved: true,
+									})
+								}
 								onCreationSetup={openCreationSetup}
 								onSkillDiscovery={(id) =>
 									void transition({

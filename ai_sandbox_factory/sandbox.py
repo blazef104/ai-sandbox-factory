@@ -961,14 +961,39 @@ def native_chat_lock(state):
 
 
 @runtime_context.publish_after
-def up(config, state, *, prepare_sign_in=True, workspace_only=False):
+def up(config, state, *, prepare_sign_in=True, workspace_only=False, maintenance=False):
     with native_chat_lock(state):
-        _up(config, state, prepare_sign_in=prepare_sign_in, workspace_only=workspace_only)
+        started = _up(config, state, prepare_sign_in=prepare_sign_in, workspace_only=workspace_only)
         if config.get('imported_website_groups_pending') and not workspace_only:
             updated = dict(config)
             del updated['imported_website_groups_pending']
             activity.save_config(state, updated)
             del config['imported_website_groups_pending']
+        if started and not maintenance and not workspace_only:
+            activity.record(state, 'started')
+
+
+def gateway_activity_mount(config, state, image):
+    """Use only the main gateway's own private directory and a compatible image."""
+    inspected = run([config['engine'], 'image', 'inspect', '--format',
+                     '{{index .Config.Labels "io.ai-sandbox-factory.network-activity"}}', image],
+                    check=False, capture=True, stderr=subprocess.PIPE)
+    if inspected.returncode or (inspected.stdout or '').strip() != '1':
+        return []
+    parent = state / 'activity'
+    target = parent / 'network'
+    try:
+        for path in (parent, target):
+            path.mkdir(mode=0o700, exist_ok=True)
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                raise ValueError('Invalid activity directory')
+        if info.st_mode & 0o077:
+            raise ValueError('Network activity storage must be private')
+    except (OSError, ValueError) as error:
+        print(f'Network activity is unavailable: {error}', file=sys.stderr)
+        return []
+    return ['-v', f'{target}:/run/factory-activity:{host_platform.bind_mode("rw")}']
 
 
 def create_gateway(config, state, rules):
@@ -989,7 +1014,9 @@ def create_gateway(config, state, rules):
         args += ['--add-host=host.docker.internal:host-gateway']
     if network_mode(config) == 'allowlist' and config.get('aws_access'):
         args += aws_access.client_mount(state)
-    run(base + image_sources.container_labels(config, 'gateway') + args + [image_names(config)[1]], capture=True)
+    image = image_names(config)[1]
+    args += gateway_activity_mount(config, state, image)
+    run(base + image_sources.container_labels(config, 'gateway') + args + [image], capture=True)
     ensure_gateway(config)
 
 
@@ -1204,12 +1231,10 @@ def _up(config, state, *, prepare_sign_in=True, workspace_only=False):
                         profile_services.ready(config, state, service=service)
             else:
                 profile_services.ready(config, state)
-            if started_dev:
-                activity.record(state, 'started')
             from . import container_updates
             container_updates.record_applied(config, state)
             print(f'Ready: {dev}; workspace /workspace; engine {engine}; network {network_mode(config)}')
-            return
+            return started_dev
         time.sleep(0.25)
     raise ValueError(f'Sandbox did not become ready; inspect with {engine} logs {dev}')
 
@@ -1253,20 +1278,25 @@ def down(config, remove=False):
     sandbox_advisors.down(config, remove=remove)
     sandbox_ssh.down(config, remove=remove)
     inference.down(config, remove=remove)
+    stopped = False
     for name in names(config)[:2]:
-        if inspect(config, name):
+        current = inspect(config, name)
+        if current:
+            if name == names(config)[0] and not remove:
+                stopped = current['State']['Running']
             run([config['engine'], 'rm', '-f', name] if remove
                 else [config['engine'], 'stop', name])
     profile_services.down(config, remove=remove)
     # Named volumes are deliberately kept, including sessions and editor state.
+    return stopped
 
 
-def delete(config, state):
+def delete(config, state, *, preserve_activity=False):
     with native_chat_lock(state):
-        return _delete(config, state)
+        return _delete(config, state, preserve_activity=preserve_activity)
 
 
-def _delete(config, state):
+def _delete(config, state, *, preserve_activity=False):
     from . import request_access
     if config['name'] != state.name:
         raise ValueError('Saved sandbox name does not match its state directory')
@@ -1283,6 +1313,14 @@ def _delete(config, state):
     # A checked listing also prevents discarding state when the engine is unavailable.
     volumes = set(run([config['engine'], 'volume', 'ls', '--format', '{{.Name}}'],
                       capture=True).stdout.splitlines())
+    if preserve_activity:
+        from . import activity_archive
+        try:
+            copy = activity_archive.save(state)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f'Could not save activity. Deletion did not start. {exc} '
+                             'Retry or explicitly delete without preserving activity.') from exc
+        print(f"Activity saved in Activity → Saved ({copy['id']}).", flush=True)
     request_access.disable(config, state)
     from . import browser_shell
     browser_shell.stop(state)
@@ -1840,7 +1878,7 @@ def replace_for_aws(config, updated, state, effect, containers):
             moved[name] = container_id
         policy.write_text(next_policy)
         if effect == 'restart':
-            up(updated, state, prepare_sign_in=False)
+            up(updated, state, prepare_sign_in=False, maintenance=True)
             run([engine, 'exec', names(config)[0], 'sh', '-c',
                  'command -v aws >/dev/null && test -S /run/aws-access/request.sock'])
         connector_settings.refresh_agent_context(updated, state)
@@ -1864,7 +1902,7 @@ def replace_for_aws(config, updated, state, effect, containers):
             if not config.get('aws_access'):
                 aws_access.down(updated)
             if effect == 'restart' and stopped:
-                up(config, state, prepare_sign_in=False)
+                up(config, state, prepare_sign_in=False, maintenance=True)
             else:
                 for _, container_id in reversed(stopped):
                     run([engine, 'start', container_id])
@@ -2512,6 +2550,9 @@ def main(*, startup_notice=''):
     for command in ('update-containers', 'service-data-list', 'service-data-export', 'service-data-restore', 'profile-fork', 'profile-review', 'profile-apply', 'update', 'install-system-packages', 'build', 'up', 'down', 'delete', 'recreate', 'open', 'configure', 'shell', 'pi', 'exec', 'check', 'policy', 'network', 'web-key', 'communication-key', 'advisor-login', 'advisor-import', 'advisor-check', 'primary-login', 'primary-import', 'ssh-import-key', 'ssh-unlock', 'ssh-generate-key', 'ssh-public-key', 'repository-login', 'repository-tokens', 'browser-editor'):
         cmd = sub.add_parser(command, **({'help': descriptions[command]} if command in descriptions else {}))
         cmd.add_argument('name')
+        if command == 'delete':
+            cmd.add_argument('--preserve-activity', action='store_true',
+                             help='Save retained lifecycle, network and permission history before deletion')
         if command in ('build', 'recreate'):
             cmd.add_argument('--image-source', choices=['prebuilt', 'local'], help='Override image setup for this build only')
         if command in ('update-containers', 'update', 'recreate', 'install-system-packages', 'profile-fork', 'profile-apply', 'service-data-export', 'service-data-restore'):
@@ -2820,6 +2861,9 @@ def sandbox_command(args, state, parser):
     if args.command == 'delete':
         from . import creation
         reservation = creation.saved_reservation(state)
+        if args.preserve_activity and (not (state / 'config.json').exists()
+                                       or reservation and not os.path.lexists(state / creation.READY)):
+            raise ValueError('Incomplete creations have no activity to preserve.')
         if reservation and not os.path.lexists(state / creation.READY):
             creation.remove_partial_state(state, reservation)
             print(f'Deleted incomplete creation state for {state.name}. You can create it again.')
@@ -2925,9 +2969,10 @@ def sandbox_command(args, state, parser):
     elif args.command == 'down':
         from . import browser_shell
         browser_shell.stop(state)
-        down(config)
+        if down(config):
+            activity.lifecycle(state, 'stopped')
     elif args.command == 'delete':
-        delete(config, state)
+        delete(config, state, preserve_activity=args.preserve_activity)
     elif args.command == 'update':
         from . import cli_lifecycle
         apply_settings(config, state, cli_lifecycle.update_input(args), apply_gate=args.apply_gate, revision=args.revision)
@@ -2975,6 +3020,7 @@ def sandbox_command(args, state, parser):
             with progress.stage('Replace main agent sandbox'):
                 print('Replacing the main agent sandbox; saved workspace and home are preserved.', flush=True)
                 profile_replacement.apply(original, config, state)
+        activity.lifecycle(state, 'rebuilt')
     elif args.command == 'browser-editor':
         from . import browser_editor, browser_shell
         if not args.stop and not args.background:

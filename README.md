@@ -146,6 +146,10 @@ pick a workspace and review the setup. In the browser editor, open **Settings �
 Click **Open** beside a sandbox’s name to start working. To use a different
 client, choose **Actions… → Open with…** and pick one, such as Pi CLI. [Using a sandbox](docs/usage.md)
 
+Open **Activity** to filter sandbox starts, stops, rebuilds, container updates,
+gateway connections and permission requests. The history stays with the sandbox
+through rebuilds. [Activity and saved copies](docs/cli.md#activity)
+
 Add Debian packages to a running sandbox with **Actions… → Install system packages…**.
 [Installing system packages](docs/usage.md#install-system-packages)
 

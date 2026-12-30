@@ -263,6 +263,55 @@ password, use `--password-stdin`. To remove it, use `--clear-password`.
 A save that changes anything stops an open browser editor. Run `open dev` to
 reopen it.
 
+## Activity
+
+Open **Activity** in the web manager or terminal to see all sandboxes, or
+choose **Activity** from one sandbox’s actions. Filter by sandbox, type,
+outcome and search text. Refresh to see new records. Each page shows up to
+25 matches, newest first. Select a row’s **Details** for the full record.
+
+```sh
+ai-sandbox-factory activity
+ai-sandbox-factory activity --sandbox dev --type lifecycle
+ai-sandbox-factory activity --type network --outcome blocked --search example.org
+ai-sandbox-factory activity --type permission --page 2 --json
+```
+
+Recording continues when the manager is closed. Each sandbox retains its own
+history through stops, rebuilds and container updates.
+
+- **Lifecycle** keeps the last 200 confirmed Factory actions. These include
+  creation, starts, stops, rebuilds and applied container updates. An update
+  identifies the affected components. Opening a running sandbox or testing a
+  replacement during maintenance does not count as a start. Check **Jobs** for
+  failed web operations. Direct container-engine actions are outside this history.
+- **Network** keeps up to two 1 MiB files from the main gateway. A record shows
+  the destination, port, method and result. A site returning HTTP 403 counts
+  as an error. **Blocked** means the gateway denied the request. HTTPS tunnels
+  appear when they close. Activity cannot see the pages inside them. Direct
+  traffic bypasses recording. If the recorder falls behind or storage fails,
+  the gateway keeps handling requests and records can be lost. Activity flags
+  detected gaps. It cannot guarantee a complete audit trail.
+- **Permission** includes the current request and up to 200 recent decisions
+  from the Factory request service. Open a pending request to review it.
+  If a source is unavailable, check **Coverage** or the CLI diagnostics.
+  Older gateways and request services may need a container update.
+
+Deleting a sandbox removes its activity by default. To keep a private snapshot
+of **all retained records**, check **Preserve activity history** on the deletion
+review or use the flag below. Saving may start the permission service. If saving
+fails, deletion does not start. Targets can reveal sites visited and requested
+changes. A saved copy stays in **Activity → Saved** until you delete that copy.
+It remains separate if you reuse the sandbox name. Requests in a copy are
+read-only and show their state at capture time.
+
+```sh
+ai-sandbox-factory delete dev --preserve-activity
+ai-sandbox-factory activity saved list
+ai-sandbox-factory activity saved show ID --type lifecycle
+ai-sandbox-factory activity saved remove ID --confirm ID
+```
+
 ## Models and keys
 
 These commands set up Pi's models. Codex, Claude Code and Antigravity sign in

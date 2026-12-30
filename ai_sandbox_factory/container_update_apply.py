@@ -191,4 +191,6 @@ def apply(config, state, reviewed, *, apply_gate=None):
                         elif candidate['State']['Running']:
                             sandbox.run([updated['engine'], 'stop', candidate['Id']])
             container_updates.record_applied(updated, state, roles_updated=reviewed['roles'])
+    labels = dict.fromkeys(container_updates.LABELS.get(role, role) for role in sorted(roles))
+    activity.lifecycle(state, 'updated', 'Containers · ' + ', '.join(labels))
     print(f'Container updates applied to {config["name"]!r}.', flush=True)
