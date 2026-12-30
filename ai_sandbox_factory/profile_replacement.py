@@ -143,7 +143,7 @@ def recover_preparation(config, state, *, credentials=None):
             from . import container_update_apply
             container_update_apply.restore_runtime(original, state, saved['runtime'], credentials or {}, restore)
         elif workspace and workspace['State']['Running']:
-            restore('previous sandbox startup',lambda: sandbox.up(original,state,prepare_sign_in=False))
+            restore('previous sandbox startup',lambda: sandbox.up(original,state,prepare_sign_in=False, maintenance=True))
             restore('previous settings-request connection',lambda:request_access.restore_connection(original,state,workspace))
         else:
             if sandbox.names(original)[0] in saved['runtime']:
@@ -478,7 +478,7 @@ def apply(original, updated, state, *, text=None, allow_service_changes=False, r
         activity.save_config(state, updated)
         if not workspace_only:
             profile_services.update_policy(updated, state, (state / 'allowlist.txt').read_text(), updated.get('website_groups', {}))
-            sandbox.up(updated, state, prepare_sign_in=False)
+            sandbox.up(updated, state, prepare_sign_in=False, maintenance=True)
         else:
             sandbox.up(updated, state, prepare_sign_in=False, workspace_only=True)
             candidate = sandbox.inspect(updated, workspace)
@@ -525,7 +525,7 @@ def apply(original, updated, state, *, text=None, allow_service_changes=False, r
         restore('applied profile record', lambda: pointer.unlink(missing_ok=True) if old_pointer is None else pointer.write_bytes(old_pointer))
         restore('profile gateway policy', lambda: profile_services.update_policy(original, state, old_text, original.get('website_groups', {})))
         if prior[workspace] and prior[workspace]['State']['Running']:
-            restore('previous sandbox startup', lambda: sandbox.up(original, state, prepare_sign_in=False))
+            restore('previous sandbox startup', lambda: sandbox.up(original, state, prepare_sign_in=False, maintenance=True))
             restore('previous settings-request connection',lambda:request_access.restore_connection(original,state,prior[workspace]))
         else:
             from . import connector_settings

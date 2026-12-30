@@ -117,6 +117,7 @@ function CancelCreation({
 type JobActions = {
 	onCreationSetup: (target: CreationSetupTarget) => void;
 	onRequest: (name: string, id: string) => void;
+	onSavedActivity: (name: string) => void;
 	onSkillDiscovery: (id: string) => void;
 };
 
@@ -176,6 +177,7 @@ function JobDetails({
 	stale,
 	close,
 	onRequest,
+	onSavedActivity,
 	onSkillDiscovery,
 	onCreationSetup,
 }: JobActions & {
@@ -253,6 +255,20 @@ function JobDetails({
 					{job.status === "succeeded" && job.transfer_result && (
 						<TransferResult result={job.transfer_result} />
 					)}
+					{job.preserve_activity &&
+						!["running", "admitted"].includes(job.status) && (
+							<button
+								type="button"
+								onClick={() => {
+									close();
+									onSavedActivity(job.name);
+								}}
+							>
+								{job.status === "succeeded"
+									? "View saved activity"
+									: "Check saved activity"}
+							</button>
+						)}
 					{job.status === "succeeded" && job.editor_ready ? (
 						<EditorLink job={job.id} />
 					) : null}
@@ -372,6 +388,7 @@ function JobDetails({
 
 export function JobsView({
 	onRequest,
+	onSavedActivity,
 	onSkillDiscovery,
 	onCreationSetup,
 }: JobActions) {
@@ -617,6 +634,7 @@ export function JobsView({
 					cancellation={cancellations[selectedId]}
 					cancel={() => void cancelJob(details)}
 					onRequest={onRequest}
+					onSavedActivity={onSavedActivity}
 					onSkillDiscovery={onSkillDiscovery}
 					onCreationSetup={onCreationSetup}
 					close={() => setSelectedId(null)}

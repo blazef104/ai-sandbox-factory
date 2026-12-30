@@ -30,6 +30,7 @@ from .settings_transfer_ui import SettingsTransfer
 from .service_data_ui import SavedServiceData
 from . import chat_history
 from .sandbox_jobs import CreationJob, Job, RebuildJob
+from .activity_ui import RecentActivity
 from .sandbox_jobs_ui import JobDetails, JobsMenu
 from .chat_history_ui import ChatTransfer, DeleteSandbox, EXPORT, IMPORT
 from .advisors_ui import AdvisorChoices
@@ -86,7 +87,7 @@ try:
     from textual.theme import Theme
     from textual.worker import get_current_worker
     from textual.widgets import (Button, Collapsible, DataTable, Footer, Header,
-                                 Input, Label, Markdown, RichLog, Select, Static, TextArea, OptionList,
+                                 Input, Label, Link, Markdown, RichLog, Select, Static, TextArea, OptionList,
                                  TabbedContent, TabPane, Tabs)
 except ImportError as error:
     raise SystemExit('Install AI Sandbox Factory with pipx install git+https://github.com/kyuz0/ai-sandbox-factory.git.') from error
@@ -985,16 +986,19 @@ def confirm_aws_installation(name, effect, *, restricted=False, on_choice=None):
 class FactoryUpdateDetails(ModalScreen[None]):
     BINDINGS = [('escape', 'close', 'Close')]
 
-    def __init__(self, title, message, *, close_label='Close'):
+    def __init__(self, title, message, *, close_label='Close', links=None):
         super().__init__()
         self.heading, self.message = title, message
         self.close_label = close_label
+        self.links = links or {}
 
     def compose(self):
         with Vertical(id='confirm-box'):
             yield Label(self.heading, classes='title')
             with VerticalScroll(id='factory-update-details'):
                 yield Static(self.message, markup=False)
+                for label, url in self.links.items():
+                    yield Link(label, url=url, tooltip=url)
             with Horizontal(classes='dialog-actions'):
                 yield Button(self.close_label, id='close-update-details')
 
@@ -1202,6 +1206,7 @@ class MoreActions(ChoiceMenu[Optional[str]]):
             related.append(('Chat history…', 'chats'))
             self.pages['chats'] = ('Chat history', [(f'{EXPORT}…', 'export-chats'), (f'{IMPORT}…', 'import-chats'),
                                                    ('Continue in another sandbox…', 'copy-chat')])
+        related.append(('Activity…', 'activity'))
         related.append(('Troubleshooting…', 'diagnostics'))
         if count := len(sandbox_alerts(record)):
             related.append((f'Alerts ({count})', 'alerts'))
@@ -3761,11 +3766,13 @@ class SettingsForm(Screen):
                     yield Static(HERMES_HOSTED_HELP, classes='setting-help checkbox-help')
 
     def compose_network_fields(self, value, selected):
-        from . import settings_catalog
+        from . import network_ui, settings_catalog
         with Vertical(classes='setting'):
             yield Label(NETWORK_MODE_LABEL)
             yield Select(settings_catalog.NETWORK_MODES,
                          value=value['network'], allow_blank=False, id='network')
+            yield Static(settings_catalog.NETWORK_HELP[value['network']], id='mode-description', classes='setting-help')
+            yield network_ui.comparison()
             if self.editing:
                 yield Static('Changing the network mode recreates the sandbox.', classes='setting-help')
         with Vertical(id='network-rules-setting'):
@@ -3773,7 +3780,7 @@ class SettingsForm(Screen):
             assigned = curlie_catalog.assigned(value.get('website_groups', {})) if self.editing else None
             yield NetworkRulesFields(value.get('allowlist', ''), selected['website_groups'], profile=profile,
                                     assigned=assigned)
-            if not self.native and self.editing and value['network'] == 'allowlist':
+            if not self.native and self.editing and value['network'] != 'unrestricted':
                 search = web_access.destinations(selected['web_access'])
                 if search:
                     yield Static(f'Current {WEB_SEARCH_LABEL} destinations · ' + ', '.join(
@@ -4136,13 +4143,16 @@ class SettingsForm(Screen):
         if not live_ui_owner(self):
             return
         mode = self.query_one('#network', Select).value
+        from .settings_catalog import NETWORK_HELP
+        self.query_one('#mode-description', Static).update(NETWORK_HELP[mode])
+        self.query_one('#network-rules-setting').display = mode != 'unrestricted'
+        self.query_one(WebsiteGroups).display = mode == 'allowlist'
         self.update_curlie_download_notice()
         if self.native:
             category = self.categories['network-settings']
             summary = (network_search_summary(mode, self.query_one('#' + self.primary + '-web-search', Checkbox).value)
                        if self.primary in WEB_SEARCH_OPTIONS else network_mode_label(mode))
             self.query_one('#network-section', Collapsible).title = category.label + ' · ' + summary
-            self.query_one('#network-rules-setting').display = mode == 'allowlist'
             return
         search = self.primary != 'opencode' and self.query_one('#web-enabled', Checkbox).value
         if self.primary == 'hermes':
@@ -4151,7 +4161,6 @@ class SettingsForm(Screen):
         self.query_one('#' + category.section, Collapsible).title = (
             category.label + ' · ' + network_search_summary(mode, search))
         self.query_one('#network-section', Collapsible).title = NETWORK_LABEL + ' · ' + network_mode_label(mode)
-        self.query_one('#network-rules-setting').display = mode == 'allowlist'
 
     def update_curlie_download_notice(self):
         if not live_ui_owner(self):
@@ -4240,7 +4249,7 @@ class SettingsForm(Screen):
             if key := WEB_SEARCH_OPTIONS.get(self.primary):
                 selected[key] = self.query_one('#' + self.primary + '-web-search', Checkbox).value
             draft['network'] = self.query_one('#network', Select).value
-            draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] == 'allowlist' else ''
+            draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] != 'unrestricted' else ''
             self.network_rules(draft['allowlist'])
             websites = self.query_one(WebsiteGroups)
             selected['website_groups'] = websites.selected()
@@ -4379,7 +4388,7 @@ class SettingsForm(Screen):
             choices = self.query_one(AdvisorChoices)
             draft['advisors'] = sandbox_advisors.validate({**draft.get('advisors', {}), 'providers': choices.selected()})
             draft['_advisor_imports'] = choices.imports()
-        draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] == 'allowlist' else ''
+        draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] != 'unrestricted' else ''
         # Local model ports are controlled by their labelled field; other rules stay intact.
         rules = [r for r in self.network_rules(draft['allowlist']) if r[0] != 'local-model.internal']
         from . import voice_input
@@ -4390,9 +4399,9 @@ class SettingsForm(Screen):
             if self.editing or self.defaults_mode:
                 actual = sandbox.choose_engine(draft['engine'], quiet=True)
                 sandbox.configure_local_gateway({'engine':actual, 'network':draft['network']}, draft['local_model_ports'], rules)
-        if draft['network'] == 'allowlist':
+        if draft['network'] != 'unrestricted':
             rules += [r for r in sandbox.parse_rules('\n'.join(provider_rules)) if r not in rules]
-        draft['allowlist'] = '\n'.join(f'{host}:{port}' for host,port in rules) if draft['network'] == 'allowlist' else ''
+        draft['allowlist'] = '\n'.join(f'{host}:{port}' for host,port in rules) if draft['network'] != 'unrestricted' else ''
         if not self.editing and not self.defaults_mode:
             self.validate_ssh_key(draft)
         sandbox.validate_env(draft['env_file'])
@@ -4435,7 +4444,7 @@ class SettingsForm(Screen):
             if self.primary in ('hermes', 'opencode'):
                 return None
             if mode == self.draft['network'] and (self.native or not self.query_one(WebAccessForm).has_changes(previous['web_access'])):
-                if mode == 'allowlist' and (self.primary not in WEB_SEARCH_OPTIONS or self.network_rules_changed()):
+                if mode != 'unrestricted' and (self.primary not in WEB_SEARCH_OPTIONS or self.network_rules_changed()):
                     text = self.query_one('#allowlist', TextArea).text
                     self.network_rules(text)
                     websites = self.query_one(WebsiteGroups)
@@ -4819,6 +4828,7 @@ def banner(version, compact=False):
 class Cockpit(App):
     TITLE = 'AI Sandbox Factory'
     BINDINGS = [Binding('f2', 'new', 'New sandbox', priority=True),
+                Binding('f1', 'release_notes', 'Release notes'),
                 Binding('n', 'new', 'New', show=False), Binding('r', 'refresh_inventory', 'Refresh'),
                 Binding('a', 'sandbox_actions', 'Actions'), Binding('shift+f10', 'sandbox_actions', show=False),
                 Binding('j', 'jobs', 'Jobs'),
@@ -4994,6 +5004,7 @@ class Cockpit(App):
     CollapsibleTitle { text-style: bold; }
     CollapsibleTitle:focus { text-style: bold underline; }
     Collapsible > Contents { padding: 1 3; }
+    SettingsWorkspace .network-comparison > Contents { padding: 1 0; }
     #local-provider > Contents { padding: 1 3 0 3; }
     #local-provider > CollapsibleTitle, #live-local-provider > CollapsibleTitle,
     #provider-controls > CollapsibleTitle { padding: 0 1 0 0; }
@@ -5181,6 +5192,7 @@ class Cockpit(App):
     #application-update-message { width: auto; height: auto; text-style: bold; }
     #application-update-hint { display: none; width: auto; height: auto; margin: 0 0 0 2; }
     #application-update-run { width: auto; margin: 0 0 0 2; }
+    #application-notes { width: auto; margin: 0 0 0 1; }
     #factory-update-details { height: auto; max-height: 55vh; padding: 0 2 0 0; }
     #application-update-help { width: auto; margin: 0 0 0 2; }
     Screen:nocolor #application-update { border-left: solid white; }
@@ -5357,8 +5369,9 @@ class Cockpit(App):
         with Vertical(id='application-update'):
             with Horizontal(id='application-update-row'):
                 yield Static('', id='application-update-message', markup=False)
+                yield Button('Notes', id='application-notes', classes='toolbar-control')
                 yield Button('Upgrade now', id='application-update-run', variant='primary', classes='toolbar-control')
-                yield Button('Update instructions…', id='application-update-help', classes='toolbar-control')
+                yield Button('How to update', id='application-update-help', classes='toolbar-control')
                 yield Static('', id='application-update-hint', markup=False)
         with VerticalScroll(id='home'):
             with Horizontal(classes='buttons', id='home-primary-actions'):
@@ -5389,6 +5402,7 @@ class Cockpit(App):
             with Horizontal(classes='buttons', id='home-sandbox-actions'):
                 yield Button('Settings', id='settings')
                 yield Button('Actions…', id='more')
+                yield Button('Activity…', id='all-activity')
                 yield Button('Jobs… (0)', id='jobs')
         yield Footer()
 
@@ -5450,6 +5464,12 @@ class Cockpit(App):
         self.query_one('#application-update-help', Button).display = not pipx_install
         row.display = True
 
+    def action_release_notes(self):
+        if self.dashboard_live() and self.screen is self.screen_stack[0]:
+            self.push_screen(FactoryUpdateDetails('Factory release notes',
+                f'Installed Factory {self.version}\n\n{updates.GUIDANCE}\n\nOpen on GitHub',
+                links=updates.release_links(self.version, self.available_version)))
+
     def confirm_update(self):
         if self.upgrade_pending():
             self.show_job(self.upgrade_job)
@@ -5460,13 +5480,13 @@ class Cockpit(App):
         self.push_screen(Confirm(
             f'Upgrade AI Sandbox Factory to {self.available_version}?\n'
             'Runs pipx upgrade ai-sandbox-factory, then restarts this manager.\n'
-            'Running sandboxes keep their installed software.', 'Upgrade', confirm_by_default=True, on_choice=self.upgrade))
+            f'{updates.GUIDANCE}', 'Upgrade', confirm_by_default=True, on_choice=self.upgrade))
 
     def upgrade(self, confirmed):
         if confirmed and not self.jobs_active():
             self.upgrade_job = self.start_task(None, 'Upgrade Factory', updates.upgrade,
                 working='Installing Factory update', on_success=lambda _: self.exit(result=updates.RELAUNCH),
-                followup_label='Restart Factory', success_message='Restart Factory to use the new version.')
+                followup_label='Restart Factory', success_message='Restart Factory, then review Container updates for your sandboxes.')
 
     def upgrade_pending(self):
         return self.upgrade_job is not None and self.upgrade_job.result != 'Failed'
@@ -5584,7 +5604,7 @@ class Cockpit(App):
                 SandboxTable.action_cell(f'Alerts ({alert_count})') if alert_count else '',
                 *(activity.display(record.get('activity', {}).get(key)) for key in ('started', 'edited', 'created')),
                 (safe_text(', '.join(sources)) or 'Not configured') if agent == 'pi' else PRIMARY_AGENTS[agent],
-                'Restricted' if config.get('network', 'allowlist') == 'allowlist' else 'Unrestricted',
+                network_mode_label(config.get('network', 'allowlist')),
             )
             table.add_row(*(Text(cell, no_wrap=True) if isinstance(cell, str) and cell else cell for cell in cells),
                           height=SandboxTable.ROW_PITCH, key=record['name'])
@@ -6099,7 +6119,7 @@ class Cockpit(App):
     def check_action(self, action, parameters):
         if not self.dashboard_live():
             return False
-        if action in ('new', 'search', 'refresh_inventory', 'defaults', 'sandbox_actions', 'jobs'):
+        if action in ('new', 'search', 'refresh_inventory', 'defaults', 'sandbox_actions', 'jobs', 'release_notes'):
             return self.screen is self.screen_stack[0]
         return True
 
@@ -6115,6 +6135,9 @@ class Cockpit(App):
             self.push_screen(NewSandbox(guided=True))
 
     def perform(self, action, *, record=None):
+        if action == 'application-notes':
+            self.action_release_notes()
+            return
         if action == 'application-update-run':
             self.confirm_update()
             return
@@ -6156,6 +6179,9 @@ class Cockpit(App):
         if action == 'import-settings':
             self.push_screen(SettingsTransfer())
             return
+        if action == 'all-activity':
+            self.push_screen(RecentActivity())
+            return
         if action == 'jobs':
             self.action_jobs()
             return
@@ -6186,7 +6212,7 @@ class Cockpit(App):
             return
         name, config = record['name'], record['config']
         running_job = self.active_job(name)
-        if running_job and action not in ('more', 'logs', 'containers', 'profile-guide', 'profile-information', 'alerts', 'settings-request'):
+        if running_job and action not in ('more', 'activity', 'logs', 'containers', 'profile-guide', 'profile-information', 'alerts', 'settings-request'):
             self.show_job(running_job)
             return
         if action == 'refresh-creation':
@@ -6290,7 +6316,7 @@ class Cockpit(App):
 
                 if effect in ('restart', 'replace', 'gateway'):
                     self.push_screen(confirm_aws_installation(name, effect,
-                                                               restricted=sandbox.network_mode(current) == 'allowlist', on_choice=apply))
+                                                               restricted=sandbox.network_mode(current) != 'unrestricted', on_choice=apply))
                 else:
                     apply()
 
@@ -6324,10 +6350,11 @@ class Cockpit(App):
             from .session_transfer_ui import ContinueChat
             self.push_screen(ContinueChat(name))
         elif action == 'delete':
-            self.push_screen(DeleteSandbox(name, has_config=bool(config.get('engine')), agent=coding_agent(config),
+            screen = DeleteSandbox(name, has_config=bool(config.get('engine')), agent=coding_agent(config),
                                            services=list(profile_services.selected(config)),
                                            retained_volumes=config.get('profile_service_retained_volumes', []),
-                                           on_choice=lambda yes: self.operation('Deleting ' + name, ['delete', name]) if yes else None))
+                                           on_choice=lambda yes: self.operation('Deleting ' + name, screen.command()) if yes else None)
+            self.push_screen(screen)
         elif action == 'pi':
             self.launch_client(name, 'pi')
         elif action == 'shell':
@@ -6345,6 +6372,8 @@ class Cockpit(App):
         elif action == 'connections':
             args = ['exec', name, '--', 'pi', 'mcp', 'list']
             self.operation('Checking configured MCP connections', args)
+        elif action == 'activity':
+            self.push_screen(RecentActivity(name))
         elif action == 'logs':
             def logs(log):
                 result = subprocess.run([config['engine'], 'logs', '--tail', '100', sandbox.names(config)[0]],

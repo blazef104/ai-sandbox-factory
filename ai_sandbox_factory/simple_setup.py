@@ -144,6 +144,8 @@ def _access(draft, agent, selected):
     preset = _preset(groups)
     if draft.get('network') == 'unrestricted':
         access = 'Unrestricted · Any reachable site or local service'
+    elif draft.get('network') == 'public-web':
+        access = 'All public websites · Through the gateway'
     elif not groups:
         access = 'Model connections only' if primary_workspace.uses_inference(agent) else 'Sign-in and agent services only'
     elif preset:
@@ -159,7 +161,7 @@ def _access(draft, agent, selected):
         search = 'Search via ' + ', '.join(web_access.SERVICES[p][0] for p in providers) if providers else 'Search off'
         if agent == 'hermes' and web_access.hermes_page_reading(selected):
             search += ' and provider page reading'
-    if groups or draft.get('network') == 'unrestricted':
+    if groups or draft.get('network') in ('public-web', 'unrestricted'):
         access += ' · Sites can receive uploads'
     return access + ' · ' + search
 
@@ -190,7 +192,7 @@ def review(draft):
     add('Approvals', approvals.get(agent, native), None if agent in ('hermes', 'opencode') else 'access')
     for folder in draft.get('extra_folders', []):
         add('Additional folder', folder['source'] + (' · Read only' if folder.get('read_only', True) else ' · Editable'))
-    if draft.get('network') == 'allowlist':
+    if draft.get('network') != 'unrestricted':
         extra = [f'{host}:{port}' for host, port in sandbox.parse_rules(draft.get('allowlist') or '')
                  if host != 'local-model.internal']
         if extra:

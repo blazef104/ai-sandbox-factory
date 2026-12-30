@@ -127,6 +127,7 @@ export interface Job {
 	updated?: number;
 	output?: string;
 	editor_ready?: boolean;
+	preserve_activity?: boolean;
 	completion?: string;
 	recording_error?: string;
 	dispatch_warning?: string;

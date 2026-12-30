@@ -871,6 +871,7 @@ print(matches[0])
             ('DEFAULT', 'allowlist', None, None),
             ('CONNECTOR_ONLY', 'allowlist', 'first', None),
             ('FIRST', 'allowlist', 'first', 'FIRST'),
+            ('PUBLIC_WEB', 'public-web', 'first', 'FIRST'),
             ('UNRESTRICTED', 'unrestricted', 'first', 'FIRST'),
             ('RESTRICTED_AGAIN', 'allowlist', 'first', 'FIRST'),
             ('SECOND', 'allowlist', 'second', 'SECOND'),
@@ -890,7 +891,10 @@ print(matches[0])
             assert prompt_library.selection(state) == value
             snapshot = json.loads(inside('cat', '/opt/pi-security/config/sandbox-state.json'))
             reference = inside('cat', '/opt/sandbox/context.md')
-            assert snapshot['network'] == network
+            assert snapshot['network'] == ('allowlist' if network == 'public-web' else network)
+            if network == 'public-web':
+                assert 'Network allows public websites' in reference
+                assert 'The container network is Unrestricted' not in reference
             assert '"Network": "' + snapshot['values']['Network'] + '"' in reference
             prompt = 'Factory sandbox system prompt fixture ' + label
             reply = 'FACTORY SANDBOX SYSTEM PROMPT ' + label + ' VERIFIED'

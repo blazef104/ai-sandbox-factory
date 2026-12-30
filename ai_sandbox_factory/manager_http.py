@@ -105,7 +105,9 @@ class HTTP:
         from . import updates
         def check():
             installed = updates.installed_version()
-            return {'installed': installed, 'available': updates.available_update(installed),
+            available = updates.available_update(installed)
+            return {'installed': installed, 'available': available,
+                    'links': updates.release_links(installed, available), 'guidance': updates.GUIDANCE,
                     'command': list(updates.UPGRADE_COMMAND), 'pipx': updates.pipx_install()}
         async with self.update_guard:
             failed = self.update_task is not None and self.update_task.done() and (
@@ -224,6 +226,10 @@ class HTTP:
                         value = await self.inventory(polling=request.query_params.get('poll') == '1')
                     elif request.method == 'GET' and path == '/api/application-update':
                         value = await self.application_update()
+                    elif request.method == 'POST' and path == '/api/activity':
+                        value = await self.diagnostic_read(self.application.activity, body)
+                    elif request.method == 'POST' and path == '/api/activity/remove':
+                        value = await asyncio.to_thread(self.application.remove_activity, body)
                     elif request.method == 'POST' and path == '/api/folders/list':
                         value = await asyncio.to_thread(self.application.folders, body)
                     elif request.method == 'GET' and path == '/api/defaults':

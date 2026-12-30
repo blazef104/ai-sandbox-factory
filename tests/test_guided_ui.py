@@ -112,6 +112,24 @@ class GuidedUI(unittest.TestCase):
         self.assertEqual(self.widget('#guided-sites').display, news or developer)
         self.assertEqual(self.widget('#guided-search', Checkbox).disabled, not (news or developer))
 
+    async def test_public_web_preserves_presets_through_review(self):
+        async with self.open_new():
+            await self.click('#continue')
+            await self.select_local()
+            await self.click('#apply')
+            await self.check_step('access')
+            self.check_groups(True, False)
+            await self.click('#guided-public')
+            self.assertFalse(self.widget('#guided-groups').display)
+            self.assertFalse(self.widget('#guided-search', Checkbox).disabled)
+            await self.click('#apply')
+            await self.check_step('review')
+            self.assertEqual(self.app.screen.guidance.reviewed[0]['network'], 'public-web')
+            self.assertIn('All public websites', str(self.widget('#guided-summary').render()))
+            await self.click('#back')
+            await self.click('#guided-public')
+            self.check_groups(True, False)
+
     async def test_independent_website_groups_review_and_restore(self):
         async with self.open_new():
             await self.click('#continue')

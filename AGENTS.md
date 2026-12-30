@@ -4,6 +4,26 @@ AI Sandbox Factory manages Pi, Codex, Claude Code and Antigravity sandboxes with
 Read `README.md` and `TESTING.md`. For package work, use `docs/profiles.md`,
 `docs/providers.md` and the runnable `examples/`.
 
+## Preparing a PR or release
+
+1. Write a PR title that tells users what changes. GitHub lists merged PR
+   titles in the release notes. The PR body is not copied into the release.
+2. If users need to act or consider a change, update the
+   [upgrade guide](docs/usage.md#update-factory-and-sandboxes) in the same PR.
+   Say who is affected, what to do before or after updating, where to do it
+   and what happens if they wait. Separate required steps from optional
+   features. Keep advice needed by people skipping releases. Don't invent
+   instructions for routine updates.
+3. Before release, review the entire range since the previous stable Factory
+   tag, including changes outside PRs. Prepare a short user-facing summary
+   and highlight any prerequisites. Distinguish upgrading Factory from
+   applying container updates. Use the actual sandbox review for restart,
+   data and sign-in effects. Follow the [release gates](TESTING.md#release-gates).
+4. On publication, check the exact tag's release page, guide link, PR range
+   and attached image evidence. Add any missing highlights to that release,
+   retaining generated links and existing edits. Verify the installed clients
+   can reopen the notes. Never publish merely to test these links.
+
 ## Native Hermes tools
 
 HARD GATE — preserve Hermes's standard tools, backends and approvals inside

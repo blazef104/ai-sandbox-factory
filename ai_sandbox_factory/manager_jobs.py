@@ -50,7 +50,7 @@ def session_identity(session):
 
 def public(job):
     value = {key: copy.deepcopy(job[key]) for key in
-            ('id', 'invocation', 'name', 'title', 'status', 'created', 'updated', 'error', 'steps', 'exit_code', 'completion', 'recording_error', 'dispatch_warning', 'kind', 'request_id', 'decision', 'delivery', 'request_state', 'delivery_error', 'editor_ready', 'package_install', 'cancel_requested', 'cancel_status', 'progress') if key in job}
+            ('id', 'invocation', 'name', 'title', 'status', 'created', 'updated', 'error', 'steps', 'exit_code', 'completion', 'recording_error', 'dispatch_warning', 'kind', 'request_id', 'decision', 'delivery', 'request_state', 'delivery_error', 'editor_ready', 'preserve_activity', 'package_install', 'cancel_requested', 'cancel_status', 'progress') if key in job}
     if job.get('kind') == 'creation' and job['status'] == 'succeeded' and job.get('setup_choices'):
         value['creation_instance'] = job['instance']
         if job.get('creation_client') in ('pi', 'browser'):
@@ -99,6 +99,8 @@ def admit(store, review, invocation, fingerprint, saved, *, job_id=None):
             job['creation_credentials'] = saved['credential_commitment']
         if job.get('kind') == 'request':
             job['delivery'] = 'pending'
+        if job.get('kind') == 'lifecycle' and saved['plan'].get('preserve_activity'):
+            job['preserve_activity'] = True
         if job.get('kind') == 'lifecycle' and saved['plan'].get('action') == 'install-system-packages':
             job['package_install'] = True
         atomic_json(store.path / 'jobs' / f'{key}.json', job)

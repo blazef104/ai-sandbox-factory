@@ -7,6 +7,7 @@ import secrets
 
 from . import host_platform, operation_locks, primary_workspace, request_access, settings_batch, settings_jobs, settings_plan, system_packages, web_access
 from .containers.dev.shared import request_contract as contract
+from .settings_catalog import NETWORK_VALUES
 from .sandbox_options import options
 
 write_json = request_access._write
@@ -81,8 +82,8 @@ def _read(path):
 def _destinations(config, state, intent):
     from . import sandbox
     mode = config.get('network', 'allowlist')
-    if mode not in ('allowlist', 'unrestricted'):
-        raise ValueError(f'Cannot review destinations with Network mode {mode!r}. Choose Restricted or Unrestricted in Settings first.')
+    if mode not in NETWORK_VALUES:
+        raise ValueError(f'Cannot review destinations with Network mode {mode!r}. Choose a valid network mode in Settings first.')
     requested = [(row['host'], row['port']) for row in intent['destinations']]
     local = {port for host, port in requested if host == 'local-model.internal'}
     if mode == 'unrestricted':

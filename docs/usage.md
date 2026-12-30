@@ -37,8 +37,23 @@ checked. Clear it to give an agent access to developer sites alone.
 
 Inspect the included categories to search the current local lists. A leading dot
 includes subdomains. Lists can refresh at creation. Allowed sites can receive
-uploads. **Allow unrestricted access…** also permits
-connections to reachable local services. This requires a separate confirmation.
+uploads. Open **Compare network modes** under Website access or Network mode.
+
+- **Restricted** uses the lists you select and any additional allowed destinations.
+- **All public websites** allows public HTTP on port 80 and HTTPS on port 443
+  through the gateway. Private services and other ports still require explicit
+  destinations. Sites can receive uploads. Category choices are inactive until
+  you switch back to Restricted.
+- **Unrestricted** also permits direct connections to reachable local services.
+  Simple setup asks for confirmation before removing the restrictions.
+
+The two gateway modes block direct internet connections, including SSH,
+database clients and UDP. Apps that ignore the proxy cannot reach the internet.
+Activity records destinations through the main gateway. HTTPS contents are private,
+and a tunnel may carry other protocols. Direct traffic in Unrestricted mode is
+invisible to Activity. Container isolation, managed credentials and configured
+command approvals still apply in all three modes.
+
 Hosted model services can receive prompts and relevant file content even with
 website access set to model connections only.
 
@@ -474,6 +489,41 @@ prompt for a pending model choice before starting the client. In the picker,
 
 ## Update Factory and sandboxes
 
+### Before upgrading Factory
+
+Open **What’s new** in the update notice, choose **Notes** on the terminal
+dashboard or run `ai-sandbox-factory self-update --check`. **All releases**
+includes versions you skipped. **Compare versions** opens the code changes
+between published versions. If a release page is still being published,
+use this guide and check the [release history](https://github.com/kyuz0/ai-sandbox-factory/releases)
+again later.
+
+### After upgrading Factory
+
+Restart the manager. You can reopen **Release notes** below the sandbox list
+or press **F1** on the terminal dashboard. Updating Factory leaves running
+sandboxes and their installed containers in place.
+
+Check **Container updates** or run `ai-sandbox-factory list --updates`.
+Review the affected components and interruptions before applying anything.
+For example, `ai-sandbox-factory update-containers dev --preview` shows
+the plan for `dev`. See [container updates](image-builds.md#container-updates)
+for custom profiles and builds Factory cannot compare.
+
+**Activity on existing sandboxes.** To record new connections and see
+permission history, review updates for older gateways and request services.
+Earlier connections cannot be recovered. **Unrestricted** direct connections
+stay outside Activity. Choose **All public websites** only if you want public
+web access through the gateway with direct external connections blocked.
+Updating Factory does not change your network mode.
+
+**Pi local models.** To pick up newly detected reasoning levels, apply the
+**Main agent sandbox** update, run `/local-models refresh` in Pi and reselect
+the model with `/model`. Gufo NemoChonk Nano 95B A7B offers Low, High and Max.
+Custom thinking settings take precedence.
+
+### Installation methods
+
 `ai-sandbox-factory --version` shows the installed Factory version. With pipx,
 use **Upgrade now** or `pipx upgrade ai-sandbox-factory`. If you hide the Factory
 upgrade job, reopen it from **Jobs…** and choose **Restart Factory** when it finishes.
@@ -575,9 +625,8 @@ requires restarting the sandbox or reopening the client still needs that step
 before its tools or runtime change.
 
 With **Unrestricted** selected, project commands use ordinary network connections.
-Native clients keep their separate managed sign-in transport. Restricted sandboxes
-use the configured gateway; removing proxy variables does not grant direct external
-access. Profile services can communicate on their sandbox's private network.
+Native clients keep their separate managed sign-in transport. Both **Restricted**
+and **All public websites** require the gateway even if an app removes proxy variables. Profile services can communicate on their sandbox's private network.
 
 Reloading tools and instructions does not rewrite earlier chat messages. Engine,
 profile, workspace and seed-home choices are fixed for an existing sandbox; create

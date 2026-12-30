@@ -7,7 +7,7 @@ from inspect import signature
 import json
 from pathlib import Path
 
-from . import folders, network_groups, primary_workspace, prompt_library, web_access
+from . import settings_catalog, folders, network_groups, primary_workspace, prompt_library, web_access
 from .connectors.context import PREVIEW_CHARACTERS, write_text
 from .sandbox_options import APPROVAL_MODES, guidance, options
 
@@ -61,11 +61,12 @@ def snapshot(config, state):
     agent = primary_workspace.agent(config)
     selected = options(config.get('options'))
     mode = sandbox.network_mode(config)
-    values = {'Network': 'Restricted' if mode == 'allowlist' else 'Unrestricted'}
-    if mode == 'allowlist':
+    values = {'Network': settings_catalog.network_mode_label(mode)}
+    if mode != 'unrestricted':
         rules = state / 'allowlist.txt'
         destinations = sandbox.parse_rules(rules.read_text()) if rules.is_file() else []
         values['Additional allowed destinations'] = _names(f'{host}:{port}' for host, port in destinations)
+    if mode == 'allowlist':
         categories = []
         for name in selected['website_groups']:
             domains = config.get('website_groups', {}).get(name, {}).get('domains', [])
@@ -223,7 +224,7 @@ def snapshot(config, state):
             details[label] = value
             values[label] = (f'{value[:PREVIEW_CHARACTERS]}… (full value in {REFERENCE}, '
                              f'revision {_digest(value)[:12]})')
-    result = {'revision': revision, 'network': mode, 'values': values, **client_context}
+    result = {'revision': revision, 'network': settings_catalog.network_transport(mode), 'values': values, **client_context}
     if details:
         result['details'] = details
     return result
@@ -288,7 +289,7 @@ def reference_text(config, state, current):
     _, connector_reference = context.render(config, state)
     if connector_reference:
         lines.append(connector_reference.rstrip())
-    if current['network'] == 'allowlist':
+    if config.get('network', 'allowlist') == 'allowlist':
         categories = config.get('website_groups', {})
         if selected['website_groups']:
             lines.extend(['## Allowed website categories', '', '```json',

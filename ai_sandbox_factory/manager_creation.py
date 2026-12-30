@@ -379,7 +379,7 @@ def compile_draft(application, values, sections=(), entered=None, *, for_cleanup
     keys.update(entered)
     if draft['network'] == 'unrestricted':
         draft['allowlist'] = ''
-    else:
+    elif draft['network'] == 'allowlist':
         from . import curlie_catalog, network_groups
         if any(network_groups.catalog()[key].get('curlie') for key in draft['options']['website_groups']):
             if latest := curlie_catalog.metadata():
@@ -412,7 +412,7 @@ def compile_draft(application, values, sections=(), entered=None, *, for_cleanup
     if values.get('simple'):
         draft['_guided'] = True
         simple_setup.validate(draft, values.get('simple_source'))
-    if draft['network'] == 'allowlist':
+    if draft['network'] != 'unrestricted':
         from . import voice_input
         rules = sandbox.parse_rules(voice_input.allowlist(draft, draft.get('allowlist', '')))
         ports = draft.get('local_model_ports')
@@ -491,8 +491,8 @@ def review_groups(draft, profile):
     from . import network_groups, web_access
     search = selected['web_access']
     add(settings_catalog.CATEGORIES['network-settings'].label, [('Network', settings_catalog.network_mode_label(draft['network'])),
-        *([('Additional destinations', draft.get('allowlist', '') or 'None'),
-           ('Website categories', ', '.join(network_groups.catalog()[key]['title'] for key in selected['website_groups']) or 'None')]
+        *([('Additional destinations', draft.get('allowlist', '') or 'None')] if draft['network'] != 'unrestricted' else []),
+        *([('Website categories', ', '.join(network_groups.catalog()[key]['title'] for key in selected['website_groups']) or 'None')]
           if draft['network'] == 'allowlist' else []),
         ('Web Search', 'On' if search['enabled'] else 'Off'), ('Search mode', search['mode']),
         ('Search providers', ', '.join(web_access.SERVICES[key][0] for key in web_access.active(search)) or 'None')])

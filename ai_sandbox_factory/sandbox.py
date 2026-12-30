@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create and manage coding agent sandboxes with Podman or Docker."""
 import argparse
-from . import activity, runtime_context
+from . import activity, runtime_context, settings_catalog
 from .cli import COMMAND
 from .containers.dev.shared.network_rules import literal_address, parse_rules
 from . import frozen_inputs, sandbox_skills
@@ -290,7 +290,7 @@ def directory(value):
     return path
 
 
-def squid_config(rules, groups=None):
+def squid_config(rules, groups=None, *, public_web=False):
     lines = [
         'http_port 127.0.0.1:3128',
         'visible_hostname pi-sandbox-factory-gateway',
@@ -309,7 +309,7 @@ def squid_config(rules, groups=None):
         'http_access deny !sandbox_methods',
         # Reject unknown names before forwarding, so denied requests cause no DNS.
     ]
-    category = network_groups.acl(groups or {})
+    category = network_groups.acl(groups or {}) if not public_web else []
     declarations = [line for line in category if line.startswith('acl ')]
     category_access = [line for line in category if not line.startswith('acl ')]
     lines += declarations
@@ -324,7 +324,7 @@ def squid_config(rules, groups=None):
             continue
         lines += [f'acl ip_{i} dst -n {address}/{address.max_prefixlen}', f'acl port_{i} port {port}',
                   f'http_access allow ip_{i} port_{i}']
-    if names:
+    if names and not public_web:
         lines += ['acl sandbox_hosts dstdomain -n ' + ' '.join(sorted(set(names))),
                   'http_access deny !sandbox_hosts' + (' !category_hosts' if category else '')]
     elif category:
@@ -334,11 +334,25 @@ def squid_config(rules, groups=None):
         lines += [f'acl host_{i} dstdomain -n {host}', f'acl port_{i} port {port}']
     for i in allowed:
         lines.append(f'http_access allow host_{i} port_{i}')
+    if public_web:
+        # Exact grants above also cover approved private services and custom ports.
+        # Require a resolved address. A DNS failure is never an implicit grant.
+        lines += [
+            'acl web_http port 80',
+            'acl web_https port 443',
+            # Squid normalizes mapped IPv4 addresses before testing its IPv4 ACLs.
+            f'acl web_private dst {network_groups.PRIVATE_IPV4} {network_groups.PRIVATE_IPV6}',
+            'acl web_resolved dst 0.0.0.0/1 128.0.0.0/2 192.0.0.0/3 2000::/3',
+            'http_access deny !web_http !web_https',
+            'http_access deny web_private',
+            'http_access allow web_https CONNECT web_resolved',
+            'http_access allow web_http !CONNECT web_resolved',
+        ]
     return '\n'.join(lines + category_access + ['http_access deny all', ''])
 
 
 def needs_gateway(config):
-    return network_mode(config) == 'allowlist' or bool(config.get('local_model_gateway'))
+    return network_mode(config) != 'unrestricted' or bool(config.get('local_model_gateway'))
 
 
 def local_gateway_rules(config):
@@ -361,7 +375,8 @@ def network_policy(config, rules):
                          + communications.destinations(selected['communications'])
                          + hosted_models.destinations(config.get('hosted_connections', {})))
     combined = list(dict.fromkeys(rules + destinations))
-    return squid_config(combined, config.get('website_groups', {}))
+    return squid_config(combined, config.get('website_groups', {}),
+                        public_web=network_mode(config) == 'public-web')
 
 
 def validate_models(config, rules, strict=True):
@@ -482,7 +497,7 @@ def image_names(config):
 
 def network_mode(config):
     mode = config.get('network', 'allowlist')
-    if mode not in ('allowlist', 'unrestricted'):
+    if mode not in settings_catalog.NETWORK_VALUES:
         raise ValueError(f'Invalid saved network mode: {mode}')
     return mode
 
@@ -961,14 +976,39 @@ def native_chat_lock(state):
 
 
 @runtime_context.publish_after
-def up(config, state, *, prepare_sign_in=True, workspace_only=False):
+def up(config, state, *, prepare_sign_in=True, workspace_only=False, maintenance=False):
     with native_chat_lock(state):
-        _up(config, state, prepare_sign_in=prepare_sign_in, workspace_only=workspace_only)
+        started = _up(config, state, prepare_sign_in=prepare_sign_in, workspace_only=workspace_only)
         if config.get('imported_website_groups_pending') and not workspace_only:
             updated = dict(config)
             del updated['imported_website_groups_pending']
             activity.save_config(state, updated)
             del config['imported_website_groups_pending']
+        if started and not maintenance and not workspace_only:
+            activity.record(state, 'started')
+
+
+def gateway_activity_mount(config, state, image):
+    """Use only the main gateway's own private directory and a compatible image."""
+    inspected = run([config['engine'], 'image', 'inspect', '--format',
+                     '{{index .Config.Labels "io.ai-sandbox-factory.network-activity"}}', image],
+                    check=False, capture=True, stderr=subprocess.PIPE)
+    if inspected.returncode or (inspected.stdout or '').strip() != '1':
+        return []
+    parent = state / 'activity'
+    target = parent / 'network'
+    try:
+        for path in (parent, target):
+            path.mkdir(mode=0o700, exist_ok=True)
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                raise ValueError('Invalid activity directory')
+        if info.st_mode & 0o077:
+            raise ValueError('Network activity storage must be private')
+    except (OSError, ValueError) as error:
+        print(f'Network activity is unavailable: {error}', file=sys.stderr)
+        return []
+    return ['-v', f'{target}:/run/factory-activity:{host_platform.bind_mode("rw")}']
 
 
 def create_gateway(config, state, rules):
@@ -987,9 +1027,11 @@ def create_gateway(config, state, rules):
         args += host_platform.model_gateway_args()
     if any(host == 'host.docker.internal' for host, _ in rules):
         args += ['--add-host=host.docker.internal:host-gateway']
-    if network_mode(config) == 'allowlist' and config.get('aws_access'):
+    if network_mode(config) != 'unrestricted' and config.get('aws_access'):
         args += aws_access.client_mount(state)
-    run(base + image_sources.container_labels(config, 'gateway') + args + [image_names(config)[1]], capture=True)
+    image = image_names(config)[1]
+    args += gateway_activity_mount(config, state, image)
+    run(base + image_sources.container_labels(config, 'gateway') + args + [image], capture=True)
     ensure_gateway(config)
 
 
@@ -1002,7 +1044,7 @@ def _up(config, state, *, prepare_sign_in=True, workspace_only=False):
         profile_edit._folder(config[profile_edit.EDIT]['path'], config, state)
     engine = config['engine']
     dev, proxy, socket_volume, home_volume = names(config)
-    restricted = network_mode(config) == 'allowlist'
+    restricted = network_mode(config) != 'unrestricted'
     native = not primary_workspace.uses_inference(primary_workspace.agent(config))
     if native:
         primary_workspace.validate_mounts(config, state.parent)
@@ -1021,7 +1063,7 @@ def _up(config, state, *, prepare_sign_in=True, workspace_only=False):
     if needs_gateway(config):
         host_platform.check_model_gateway(config)
         upgrade_gateway_config(state)
-    if restricted:
+    if network_mode(config) == 'allowlist':
         groups = (config['website_groups'] if config.get('imported_website_groups_pending') else
                   network_groups.snapshots(options(config.get('options'))['website_groups'],
                                            config.get('website_groups'), download_curlie=False))
@@ -1041,7 +1083,7 @@ def _up(config, state, *, prepare_sign_in=True, workspace_only=False):
     # Report blocked endpoints in an optional host seed; private models remain
     # writable inside the sandbox, and the proxy enforces their runtime policy.
     rules = parse_rules((state / 'allowlist.txt').read_text())
-    if restricted and config.get('pi_config'):
+    if network_mode(config) == 'allowlist' and config.get('pi_config'):
         validate_models(Path(config['pi_config']), rules, strict=False)
     if host_platform.needs_mount_check(config):
         if native:
@@ -1133,7 +1175,7 @@ def _up(config, state, *, prepare_sign_in=True, workspace_only=False):
             runtime_env = RUNTIME_ENV if restricted else {**LOOPBACK_ENV, 'NODE_USE_ENV_PROXY': '1'}
             if config.get('local_model_ports'):
                 args += ['--env', 'LOCAL_MODEL_PORTS=' + config['local_model_ports']]
-            args += ['--env', 'SANDBOX_NETWORK_MODE=' + network_mode(config)]
+            args += ['--env', 'SANDBOX_NETWORK_MODE=' + settings_catalog.network_transport(network_mode(config))]
             selected = options(config.get('options'))
             if native:
                 args += ['--env', 'SANDBOX_PROFILE=' + config['profile']['name'], '--env', 'PI_SANDBOX_CONTAINER=1']
@@ -1204,12 +1246,10 @@ def _up(config, state, *, prepare_sign_in=True, workspace_only=False):
                         profile_services.ready(config, state, service=service)
             else:
                 profile_services.ready(config, state)
-            if started_dev:
-                activity.record(state, 'started')
             from . import container_updates
             container_updates.record_applied(config, state)
             print(f'Ready: {dev}; workspace /workspace; engine {engine}; network {network_mode(config)}')
-            return
+            return started_dev
         time.sleep(0.25)
     raise ValueError(f'Sandbox did not become ready; inspect with {engine} logs {dev}')
 
@@ -1253,20 +1293,25 @@ def down(config, remove=False):
     sandbox_advisors.down(config, remove=remove)
     sandbox_ssh.down(config, remove=remove)
     inference.down(config, remove=remove)
+    stopped = False
     for name in names(config)[:2]:
-        if inspect(config, name):
+        current = inspect(config, name)
+        if current:
+            if name == names(config)[0] and not remove:
+                stopped = current['State']['Running']
             run([config['engine'], 'rm', '-f', name] if remove
                 else [config['engine'], 'stop', name])
     profile_services.down(config, remove=remove)
     # Named volumes are deliberately kept, including sessions and editor state.
+    return stopped
 
 
-def delete(config, state):
+def delete(config, state, *, preserve_activity=False):
     with native_chat_lock(state):
-        return _delete(config, state)
+        return _delete(config, state, preserve_activity=preserve_activity)
 
 
-def _delete(config, state):
+def _delete(config, state, *, preserve_activity=False):
     from . import request_access
     if config['name'] != state.name:
         raise ValueError('Saved sandbox name does not match its state directory')
@@ -1283,6 +1328,14 @@ def _delete(config, state):
     # A checked listing also prevents discarding state when the engine is unavailable.
     volumes = set(run([config['engine'], 'volume', 'ls', '--format', '{{.Name}}'],
                       capture=True).stdout.splitlines())
+    if preserve_activity:
+        from . import activity_archive
+        try:
+            copy = activity_archive.save(state)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f'Could not save activity. Deletion did not start. {exc} '
+                             'Retry or explicitly delete without preserving activity.') from exc
+        print(f"Activity saved in Activity → Saved ({copy['id']}).", flush=True)
     request_access.disable(config, state)
     from . import browser_shell
     browser_shell.stop(state)
@@ -1362,7 +1415,7 @@ def configure_local_gateway(config, value, rules):
         return
     if config['engine'] != 'podman':
         raise ValueError('Host-local models require rootless Podman')
-    if network_mode(config) == 'allowlist':
+    if network_mode(config) != 'unrestricted':
         allowed = set(rules)
         for host, port in required:
             if (host, port) not in allowed:
@@ -1533,7 +1586,7 @@ def _create(args, state):
     model_ports = getattr(args, 'local_model_ports', None)
     config['options'] = selected_options
     from . import voice_input
-    if mode == 'allowlist':
+    if mode != 'unrestricted':
         policy_text = voice_input.allowlist(config, policy_text)
         rules = parse_rules(policy_text)
     configure_local_gateway(config, model_ports, rules)
@@ -1666,7 +1719,8 @@ def shell_network_policy(config, state):
             # Pi's DNS guard requires a separate, port-specific address grant
             # for the fixed signer relay on the development container's loopback.
             allowed.add('127.0.0.1:19432')
-    for domain in network_groups.collapse(config.get('website_groups', {})):
+    groups = config.get('website_groups', {}) if network_mode(config) == 'allowlist' else {}
+    for domain in network_groups.collapse(groups):
         names = [domain] if not domain.startswith('.') else [domain[1:], '*' + domain]
         allowed.update(f'{name}:{port}' for name in names for port in (80, 443))
     return {'allowedDomains': sorted(allowed)}
@@ -1743,7 +1797,7 @@ def prepare_options(config, state):
         })
     write_json(target / 'web-providers.json', selected['web_access'])
     inference.write_connection_checks(config, state)
-    write_json(target / 'web-search.json', web_access.extension_config(selected['web_access'], network_mode(config) == 'allowlist'))
+    write_json(target / 'web-search.json', web_access.extension_config(selected['web_access'], network_mode(config) != 'unrestricted'))
     source = Path(config['common']['path']) / 'security/config'
     for path in source.glob('*.json'):
         value = json.loads(path.read_text())
@@ -1797,7 +1851,7 @@ def aws_installation(config, state, access):
     """Determine which existing containers need the AWS client mount."""
     dev, gateway = names(config)[:2]
     workspace = inspect(config, dev)
-    proxy = inspect(config, gateway) if network_mode(config) == 'allowlist' else None
+    proxy = inspect(config, gateway) if network_mode(config) != 'unrestricted' else None
     saved_for_next_start = not workspace and not proxy and config.get('aws_access')
     has_mounts = aws_access.has_client_mount(workspace) and (
         network_mode(config) == 'unrestricted' or aws_access.has_client_mount(proxy))
@@ -1840,7 +1894,7 @@ def replace_for_aws(config, updated, state, effect, containers):
             moved[name] = container_id
         policy.write_text(next_policy)
         if effect == 'restart':
-            up(updated, state, prepare_sign_in=False)
+            up(updated, state, prepare_sign_in=False, maintenance=True)
             run([engine, 'exec', names(config)[0], 'sh', '-c',
                  'command -v aws >/dev/null && test -S /run/aws-access/request.sock'])
         connector_settings.refresh_agent_context(updated, state)
@@ -1864,7 +1918,7 @@ def replace_for_aws(config, updated, state, effect, containers):
             if not config.get('aws_access'):
                 aws_access.down(updated)
             if effect == 'restart' and stopped:
-                up(config, state, prepare_sign_in=False)
+                up(config, state, prepare_sign_in=False, maintenance=True)
             else:
                 for _, container_id in reversed(stopped):
                     run([engine, 'start', container_id])
@@ -1909,7 +1963,7 @@ def apply_aws_settings(config, state, value, *, approval=None, apply_gate=None):
     running = containers.get(names(config)[0], {}).get('State', {}).get('Running')
     policy = state / 'squid.conf'
     previous = None
-    if value and network_mode(config) == 'allowlist':
+    if value and network_mode(config) != 'unrestricted':
         old_policy = policy.read_text()
         updated_policy = network_policy(updated, parse_rules((state / 'allowlist.txt').read_text()))
         if updated_policy != old_policy:
@@ -2163,7 +2217,7 @@ def prepare_settings(config, state, changes):
     validate_env(updated.get('env_file'), state_root=Path(state).parent)
     old_text = (state / 'allowlist.txt').read_text()
     text = ''
-    if network_mode(updated) == 'allowlist':
+    if network_mode(updated) != 'unrestricted':
         from . import voice_input
         text = voice_input.allowlist(updated, changes.get('allowlist', old_text), config)
     rules = parse_rules(text)
@@ -2212,8 +2266,8 @@ def _apply_replacement_settings(config, state, changes, apply_gate):
 
 @runtime_context.publish_after
 def update_network(config, state, text, groups=None, *, download_curlie=True, curlie_revision=None, refresh_categories=True):
-    if network_mode(config) != 'allowlist':
-        raise ValueError('Use Settings to switch to restricted networking first.')
+    if network_mode(config) == 'unrestricted':
+        raise ValueError('Use Settings to choose a gateway network mode first.')
     rules = parse_rules(text)
     configure_local_gateway(dict(config), config.get('local_model_ports'), rules)
     model_providers.validate_network(config, rules)
@@ -2228,7 +2282,7 @@ def update_network(config, state, text, groups=None, *, download_curlie=True, cu
     updated['options'] = selected_options
     if groups is not None or curlie_revision or text != old_text:
         updated.pop('imported_website_groups_pending', None)
-    if refresh_categories and not updated.get('imported_website_groups_pending'):
+    if refresh_categories and network_mode(config) == 'allowlist' and not updated.get('imported_website_groups_pending'):
         updated['website_groups'] = network_groups.snapshots(selected_options['website_groups'],
             config.get('website_groups'), download_curlie=download_curlie, curlie_revision=curlie_revision)
     policy = network_policy(updated, rules)
@@ -2451,8 +2505,8 @@ def main(*, startup_notice=''):
     new.add_argument('--providers-file', help='JSON object mapping provider names to non-secret settings')
     new.add_argument('--pi-config',
                      help='Optional Pi agent directory: seed private models/settings/auth; share other resources read-only. Default: fresh private configuration')
-    new.add_argument('--network', choices=['allowlist', 'unrestricted'], default='allowlist',
-                     help='Outer container network policy (default: allowlist); unrestricted uses ordinary bridge networking')
+    new.add_argument('--network', choices=settings_catalog.NETWORK_VALUES, default='allowlist',
+                     help='allowlist limits destinations (default), public-web allows public HTTP and HTTPS via the gateway, unrestricted uses a direct bridge')
     new.add_argument('--subagents', action=argparse.BooleanOptionalAction, default=None,
                      help='Enable or disable standard pi-subagents (defaults to the profile choice)')
     new.add_argument('--knowledge-embedding', choices=['off', 'endpoint'],
@@ -2512,6 +2566,9 @@ def main(*, startup_notice=''):
     for command in ('update-containers', 'service-data-list', 'service-data-export', 'service-data-restore', 'profile-fork', 'profile-review', 'profile-apply', 'update', 'install-system-packages', 'build', 'up', 'down', 'delete', 'recreate', 'open', 'configure', 'shell', 'pi', 'exec', 'check', 'policy', 'network', 'web-key', 'communication-key', 'advisor-login', 'advisor-import', 'advisor-check', 'primary-login', 'primary-import', 'ssh-import-key', 'ssh-unlock', 'ssh-generate-key', 'ssh-public-key', 'repository-login', 'repository-tokens', 'browser-editor'):
         cmd = sub.add_parser(command, **({'help': descriptions[command]} if command in descriptions else {}))
         cmd.add_argument('name')
+        if command == 'delete':
+            cmd.add_argument('--preserve-activity', action='store_true',
+                             help='Save retained lifecycle, network and permission history before deletion')
         if command in ('build', 'recreate'):
             cmd.add_argument('--image-source', choices=['prebuilt', 'local'], help='Override image setup for this build only')
         if command in ('update-containers', 'update', 'recreate', 'install-system-packages', 'profile-fork', 'profile-apply', 'service-data-export', 'service-data-restore'):
@@ -2598,7 +2655,7 @@ def main(*, startup_notice=''):
         if command == 'check':
             cmd.add_argument('--allowed-url', required=True)
         if command == 'policy':
-            cmd.add_argument('--network', choices=['allowlist', 'unrestricted'], default='allowlist')
+            cmd.add_argument('--network', choices=settings_catalog.NETWORK_VALUES, default='allowlist')
             cmd.add_argument('--allowlist')
         if command == 'recreate':
             cmd.add_argument('--profile', help='Select and build a new profile before replacing containers')
@@ -2820,6 +2877,9 @@ def sandbox_command(args, state, parser):
     if args.command == 'delete':
         from . import creation
         reservation = creation.saved_reservation(state)
+        if args.preserve_activity and (not (state / 'config.json').exists()
+                                       or reservation and not os.path.lexists(state / creation.READY)):
+            raise ValueError('Incomplete creations have no activity to preserve.')
         if reservation and not os.path.lexists(state / creation.READY):
             creation.remove_partial_state(state, reservation)
             print(f'Deleted incomplete creation state for {state.name}. You can create it again.')
@@ -2925,9 +2985,10 @@ def sandbox_command(args, state, parser):
     elif args.command == 'down':
         from . import browser_shell
         browser_shell.stop(state)
-        down(config)
+        if down(config):
+            activity.lifecycle(state, 'stopped')
     elif args.command == 'delete':
-        delete(config, state)
+        delete(config, state, preserve_activity=args.preserve_activity)
     elif args.command == 'update':
         from . import cli_lifecycle
         apply_settings(config, state, cli_lifecycle.update_input(args), apply_gate=args.apply_gate, revision=args.revision)
@@ -2975,6 +3036,7 @@ def sandbox_command(args, state, parser):
             with progress.stage('Replace main agent sandbox'):
                 print('Replacing the main agent sandbox; saved workspace and home are preserved.', flush=True)
                 profile_replacement.apply(original, config, state)
+        activity.lifecycle(state, 'rebuilt')
     elif args.command == 'browser-editor':
         from . import browser_editor, browser_shell
         if not args.stop and not args.background:
@@ -3139,7 +3201,7 @@ def sandbox_command(args, state, parser):
         else:
             selected['web_access'] = web_access.update_key_status(search, statuses, changed)
             updated = dict(config, options=selected)
-            if network_mode(config) == 'allowlist':
+            if network_mode(config) != 'unrestricted':
                 update_network(updated, state, (state / 'allowlist.txt').read_text(), refresh_categories=False)
             else:
                 activity.save_config(state, updated)
@@ -3165,6 +3227,14 @@ def sandbox_command(args, state, parser):
         if args.network == 'allowlist' and not args.allowlist:
             parser.error('--allowlist is required for allowlist networking')
         text = destination_text(args.network, args.allowlist)
+        if args.network == 'public-web':
+            # Use the same rule restoration as Settings, including selected model ports.
+            from . import settings_plan
+            changes = {'network': args.network}
+            if args.allowlist:
+                changes['allowlist'] = text
+            normalized = settings_plan.normalize(config, state, changes)
+            text = normalized.get('allowlist', (state / 'allowlist.txt').read_text())
         rules = parse_rules(text)
         if args.network == 'allowlist' and config.get('pi_config'):
             validate_models(Path(config['pi_config']), rules, strict=False)
@@ -3180,7 +3250,7 @@ def sandbox_command(args, state, parser):
         dev = names(config)[0]
         if args.command == 'check':
             source = (ROOT / 'checks/check_inside.py').read_text()
-            run([config['engine'], 'exec', '-i', dev, 'python3', '-', args.allowed_url], input=source)
+            run([config['engine'], 'exec', '-i', dev, 'python3', '-', args.allowed_url, network_mode(config)], input=source)
             if options(config.get('options'))['browser']:
                 run([config['engine'], 'exec', dev, 'node', '/opt/betterwright/check.mjs', args.allowed_url])
         else:
