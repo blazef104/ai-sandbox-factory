@@ -132,6 +132,19 @@ else:
     raise AssertionError(current.read_text()[-220:])
 assert 'hidden' not in current.read_text() and 'REDACT_ME' not in current.read_text()
 print('CONNECT tunnel through sandbox proxy socket passed', flush=True)
+client = Gateway('localhost', 3128, timeout=10)
+client.request('CONNECT', '[::1]:443', headers={'Host': '[::1]:443'})
+response = client.getresponse()
+assert response.status == 403
+response.read()
+client.close()
+for _ in range(60):
+    if 'CONNECT [::1] 443 TCP_DENIED 403' in current.read_text():
+        break
+    time.sleep(.1)
+else:
+    raise AssertionError(current.read_text()[-220:])
+print('IPv6 destination recorded after denial', flush=True)
 current.rename(current.with_name('before'))
 if current.with_name('full-test').exists():
     import errno

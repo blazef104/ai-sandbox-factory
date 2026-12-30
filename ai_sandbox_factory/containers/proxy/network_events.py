@@ -73,6 +73,8 @@ def record():
             if time.monotonic() < retry:
                 continue
             for line in data.splitlines():
+                # Squid escapes the brackets around IPv6 literals in %>rd.
+                line = line.replace(b'%5B', b'[').replace(b'%5D', b']')
                 if not RECORD.fullmatch(line):
                     continue
                 try:
