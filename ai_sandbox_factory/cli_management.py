@@ -306,19 +306,32 @@ def logs(args):
 
 def self_update(args):
     if args.check:
-        emit(args, {'installed': updates.installed_version(), 'available': updates.available_update()})
+        installed = updates.installed_version()
+        available = updates.available_update(installed)
+        if args.json:
+            emit(args, {'installed': installed, 'available': available})
+            return
+        print(f'Installed Factory {installed}')
+        if available:
+            print(f'Factory {available} is available.')
+        for label, url in updates.release_links(installed, available).items():
+            print(f'{label}  {url}')
+        print(updates.GUIDANCE)
+        print('Run ai-sandbox-factory list --updates to check your sandboxes.')
     else:
         if not updates.pipx_install():
             raise ValueError('This installation is not managed by pipx. Update it using its original installation method.')
         if not args.yes:
             if not sys.stdin.isatty():
                 raise ValueError('Factory upgrade needs confirmation. Run self-update --check, then self-update --yes to install it.')
+            print(updates.GUIDANCE, file=sys.stderr)
+            print('Run self-update --check for release notes and upgrade instructions.', file=sys.stderr)
             print('Upgrade this Factory installation? [y/N] ', file=sys.stderr, end='', flush=True)
             if sys.stdin.readline().strip().lower() not in ('y', 'yes'):
                 emit(args, 'Factory upgrade cancelled.')
                 return
         updates.upgrade(lambda line: print(line, file=sys.stderr))
-        emit(args, 'Factory updated. Restart any open Factory TUI to use it.')
+        emit(args, 'Factory updated. Restart any open manager, then run ai-sandbox-factory list --updates to review sandbox containers.')
 
 
 def register(sub):

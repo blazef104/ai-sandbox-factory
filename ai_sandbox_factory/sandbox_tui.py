@@ -87,7 +87,7 @@ try:
     from textual.theme import Theme
     from textual.worker import get_current_worker
     from textual.widgets import (Button, Collapsible, DataTable, Footer, Header,
-                                 Input, Label, Markdown, RichLog, Select, Static, TextArea, OptionList,
+                                 Input, Label, Link, Markdown, RichLog, Select, Static, TextArea, OptionList,
                                  TabbedContent, TabPane, Tabs)
 except ImportError as error:
     raise SystemExit('Install AI Sandbox Factory with pipx install git+https://github.com/kyuz0/ai-sandbox-factory.git.') from error
@@ -986,16 +986,19 @@ def confirm_aws_installation(name, effect, *, restricted=False, on_choice=None):
 class FactoryUpdateDetails(ModalScreen[None]):
     BINDINGS = [('escape', 'close', 'Close')]
 
-    def __init__(self, title, message, *, close_label='Close'):
+    def __init__(self, title, message, *, close_label='Close', links=None):
         super().__init__()
         self.heading, self.message = title, message
         self.close_label = close_label
+        self.links = links or {}
 
     def compose(self):
         with Vertical(id='confirm-box'):
             yield Label(self.heading, classes='title')
             with VerticalScroll(id='factory-update-details'):
                 yield Static(self.message, markup=False)
+                for label, url in self.links.items():
+                    yield Link(label, url=url, tooltip=url)
             with Horizontal(classes='dialog-actions'):
                 yield Button(self.close_label, id='close-update-details')
 
@@ -4825,6 +4828,7 @@ def banner(version, compact=False):
 class Cockpit(App):
     TITLE = 'AI Sandbox Factory'
     BINDINGS = [Binding('f2', 'new', 'New sandbox', priority=True),
+                Binding('f1', 'release_notes', 'Release notes'),
                 Binding('n', 'new', 'New', show=False), Binding('r', 'refresh_inventory', 'Refresh'),
                 Binding('a', 'sandbox_actions', 'Actions'), Binding('shift+f10', 'sandbox_actions', show=False),
                 Binding('j', 'jobs', 'Jobs'),
@@ -5188,6 +5192,7 @@ class Cockpit(App):
     #application-update-message { width: auto; height: auto; text-style: bold; }
     #application-update-hint { display: none; width: auto; height: auto; margin: 0 0 0 2; }
     #application-update-run { width: auto; margin: 0 0 0 2; }
+    #application-notes { width: auto; margin: 0 0 0 1; }
     #factory-update-details { height: auto; max-height: 55vh; padding: 0 2 0 0; }
     #application-update-help { width: auto; margin: 0 0 0 2; }
     Screen:nocolor #application-update { border-left: solid white; }
@@ -5364,8 +5369,9 @@ class Cockpit(App):
         with Vertical(id='application-update'):
             with Horizontal(id='application-update-row'):
                 yield Static('', id='application-update-message', markup=False)
+                yield Button('Notes', id='application-notes', classes='toolbar-control')
                 yield Button('Upgrade now', id='application-update-run', variant='primary', classes='toolbar-control')
-                yield Button('Update instructions…', id='application-update-help', classes='toolbar-control')
+                yield Button('How to update', id='application-update-help', classes='toolbar-control')
                 yield Static('', id='application-update-hint', markup=False)
         with VerticalScroll(id='home'):
             with Horizontal(classes='buttons', id='home-primary-actions'):
@@ -5458,6 +5464,12 @@ class Cockpit(App):
         self.query_one('#application-update-help', Button).display = not pipx_install
         row.display = True
 
+    def action_release_notes(self):
+        if self.dashboard_live() and self.screen is self.screen_stack[0]:
+            self.push_screen(FactoryUpdateDetails('Factory release notes',
+                f'Installed Factory {self.version}\n\n{updates.GUIDANCE}\n\nOpen on GitHub',
+                links=updates.release_links(self.version, self.available_version)))
+
     def confirm_update(self):
         if self.upgrade_pending():
             self.show_job(self.upgrade_job)
@@ -5468,13 +5480,13 @@ class Cockpit(App):
         self.push_screen(Confirm(
             f'Upgrade AI Sandbox Factory to {self.available_version}?\n'
             'Runs pipx upgrade ai-sandbox-factory, then restarts this manager.\n'
-            'Running sandboxes keep their installed software.', 'Upgrade', confirm_by_default=True, on_choice=self.upgrade))
+            f'{updates.GUIDANCE}', 'Upgrade', confirm_by_default=True, on_choice=self.upgrade))
 
     def upgrade(self, confirmed):
         if confirmed and not self.jobs_active():
             self.upgrade_job = self.start_task(None, 'Upgrade Factory', updates.upgrade,
                 working='Installing Factory update', on_success=lambda _: self.exit(result=updates.RELAUNCH),
-                followup_label='Restart Factory', success_message='Restart Factory to use the new version.')
+                followup_label='Restart Factory', success_message='Restart Factory, then review Container updates for your sandboxes.')
 
     def upgrade_pending(self):
         return self.upgrade_job is not None and self.upgrade_job.result != 'Failed'
@@ -6107,7 +6119,7 @@ class Cockpit(App):
     def check_action(self, action, parameters):
         if not self.dashboard_live():
             return False
-        if action in ('new', 'search', 'refresh_inventory', 'defaults', 'sandbox_actions', 'jobs'):
+        if action in ('new', 'search', 'refresh_inventory', 'defaults', 'sandbox_actions', 'jobs', 'release_notes'):
             return self.screen is self.screen_stack[0]
         return True
 
@@ -6123,6 +6135,9 @@ class Cockpit(App):
             self.push_screen(NewSandbox(guided=True))
 
     def perform(self, action, *, record=None):
+        if action == 'application-notes':
+            self.action_release_notes()
+            return
         if action == 'application-update-run':
             self.confirm_update()
             return

@@ -489,6 +489,36 @@ prompt for a pending model choice before starting the client. In the picker,
 
 ## Update Factory and sandboxes
 
+### Before upgrading Factory
+
+Open **What’s new** in the update notice, choose **Notes** on the terminal
+dashboard or run `ai-sandbox-factory self-update --check`. **All releases**
+includes versions you skipped. **Compare versions** opens the code changes
+between published versions. If a release page is still being published,
+use this guide and check the [release history](https://github.com/kyuz0/ai-sandbox-factory/releases)
+again later.
+
+### After upgrading Factory
+
+Restart the manager. You can reopen **Release notes** below the sandbox list
+or press **F1** on the terminal dashboard. Updating Factory leaves running
+sandboxes and their installed containers in place.
+
+Check **Container updates** or run `ai-sandbox-factory list --updates`.
+Review the affected components and interruptions before applying anything.
+For example, `ai-sandbox-factory update-containers dev --preview` shows
+the plan for `dev`. See [container updates](image-builds.md#container-updates)
+for custom profiles and builds Factory cannot compare.
+
+**Activity on existing sandboxes.** To record new connections and see
+permission history, review updates for older gateways and request services.
+Earlier connections cannot be recovered. **Unrestricted** direct connections
+stay outside Activity. Choose **All public websites** only if you want public
+web access through the gateway with direct external connections blocked.
+Updating Factory does not change your network mode.
+
+### Installation methods
+
 `ai-sandbox-factory --version` shows the installed Factory version. With pipx,
 use **Upgrade now** or `pipx upgrade ai-sandbox-factory`. If you hide the Factory
 upgrade job, reopen it from **Jobs…** and choose **Restart Factory** when it finishes.

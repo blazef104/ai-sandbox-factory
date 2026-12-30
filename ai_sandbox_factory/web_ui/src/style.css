@@ -2332,8 +2332,45 @@
 	background: #25292e;
 	font-size: 14px;
 }
-:where(.application-update code) {
+:where(.application-update code, .factory-releases code) {
 	overflow-wrap: anywhere;
+}
+:where(.factory-releases) {
+	margin-top: var(--space-group);
+	font-size: 14px;
+}
+:where(.factory-releases summary) {
+	width: fit-content;
+	min-height: 24px;
+	cursor: pointer;
+}
+:where(.factory-releases > span) {
+	display: block;
+}
+:where(.release-links) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	width: 100%;
+}
+:where(.factory-releases .release-links) {
+	margin: 12px 0;
+}
+:where(.release-links a) {
+	display: inline-flex;
+	align-items: center;
+	min-height: 24px;
+	gap: 4px;
+	color: var(--brand-gold);
+	overflow-wrap: anywhere;
+}
+:where(.release-links a:focus-visible) {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+:where(.application-update .dismiss-opening) {
+	position: static;
+	margin-left: auto;
 }
 :where(.collection-tools) {
 	display: flex;

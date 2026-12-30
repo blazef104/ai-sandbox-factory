@@ -630,6 +630,14 @@ class LogsAndSelfUpdate(CliCase):
         self.assertIn('list --json', err)
 
     def test_self_update_check_and_non_pipx_installation(self):
+        with patch.object(updates, 'installed_version', return_value='2026.11.26.1'), \
+                patch.object(updates, 'available_update', return_value='2026.12.30.2'):
+            text, _ = self.ok('self-update', '--check')
+            self.assertIn('releases/tag/v2026.12.30.2', text)
+            self.assertIn('Upgrade guide', text)
+            self.assertIn('list --updates', text)
+            self.assertEqual(self.json_ok('self-update', '--check')[0],
+                             {'installed': '2026.11.26.1', 'available': '2026.12.30.2'})
         with patch.object(updates, 'installed_version', return_value='2026.11.26'), \
                 patch.object(updates, 'available_update', return_value=None):
             self.assertEqual(self.json_ok('self-update', '--check')[0], {'installed': '2026.11.26', 'available': None})

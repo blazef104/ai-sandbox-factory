@@ -105,7 +105,9 @@ class HTTP:
         from . import updates
         def check():
             installed = updates.installed_version()
-            return {'installed': installed, 'available': updates.available_update(installed),
+            available = updates.available_update(installed)
+            return {'installed': installed, 'available': available,
+                    'links': updates.release_links(installed, available), 'guidance': updates.GUIDANCE,
                     'command': list(updates.UPGRADE_COMMAND), 'pipx': updates.pipx_install()}
         async with self.update_guard:
             failed = self.update_task is not None and self.update_task.done() and (

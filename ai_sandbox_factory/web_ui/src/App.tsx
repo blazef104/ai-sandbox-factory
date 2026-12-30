@@ -16,7 +16,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 import { ActivityView } from "./ActivityView";
-import { ApplicationUpdate } from "./ApplicationUpdate";
+import {
+	ApplicationUpdate,
+	ReleaseNotes,
+	useApplicationUpdate,
+} from "./ApplicationUpdate";
 import {
 	APIError,
 	api,
@@ -309,6 +313,7 @@ export function App() {
 	}, [refresh]);
 
 	const connected = inventory !== null;
+	const update = useApplicationUpdate(connected);
 	useEffect(() => {
 		if (!connected || loading) return;
 		const timer = setInterval(() => void refresh(false, true), 5000);
@@ -526,7 +531,7 @@ export function App() {
 						</button>
 					) : null}
 				</div>
-				<ApplicationUpdate connected={connected} />
+				<ApplicationUpdate update={update} />
 				{inventory?.setup_issues?.length &&
 				dismissedNotices.setup !== JSON.stringify(inventory.setup_issues) ? (
 					<section
@@ -1442,6 +1447,9 @@ export function App() {
 						) : null}
 					</>
 				)}
+				{view.kind === "page" && view.page === "sandboxes" ? (
+					<ReleaseNotes update={update} />
+				) : null}
 			</main>
 			{sandboxOpen.handoff ? (
 				<TerminalDialog
