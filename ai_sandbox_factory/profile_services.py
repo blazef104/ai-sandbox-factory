@@ -79,8 +79,8 @@ def validate(config):
         return
     if config['engine'] != 'podman':
         raise ValueError('Profiles with application services require rootless Podman. Select Podman as the container engine.')
-    if config.get('network', 'allowlist') != 'allowlist':
-        raise ValueError('Profiles with application services currently require Restricted networking. Select Restricted before creating this sandbox.')
+    if config.get('network', 'allowlist') not in ('allowlist', 'public-web'):
+        raise ValueError('Profiles with application services currently require Restricted or All public websites networking.')
 
 
 def check_ownership(config):
@@ -289,7 +289,8 @@ def up(config, state, *, only=None):
     if _run(config, 'volume', 'exists', socket, check=False, capture=True).returncode:
         _run(config, 'volume', 'create', *_labels(config, 'socket'), socket)
     # This gateway has only the user's external rules, never credential companion sockets.
-    policy = sandbox.squid_config(sandbox.parse_rules((state / 'allowlist.txt').read_text()), config.get('website_groups', {}))
+    policy = sandbox.squid_config(sandbox.parse_rules((state / 'allowlist.txt').read_text()), config.get('website_groups', {}),
+                                  public_web=config.get('network') == 'public-web')
     (directory / 'squid.conf').write_text(policy)
     gateway_args = ['--network=bridge', '--cap-add=CHOWN', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=DAC_OVERRIDE',
                     *host_platform.gateway_labels(),
@@ -369,7 +370,7 @@ def update_policy(config, state, text, groups):
     path = Path(state) / 'profile-services/squid.conf'
     if not path.exists():
         return
-    policy = sandbox.squid_config(sandbox.parse_rules(text), groups)
+    policy = sandbox.squid_config(sandbox.parse_rules(text), groups, public_web=config.get('network') == 'public-web')
     if policy == path.read_text():
         return
     path.write_text(policy)

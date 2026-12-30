@@ -3763,11 +3763,13 @@ class SettingsForm(Screen):
                     yield Static(HERMES_HOSTED_HELP, classes='setting-help checkbox-help')
 
     def compose_network_fields(self, value, selected):
-        from . import settings_catalog
+        from . import network_ui, settings_catalog
         with Vertical(classes='setting'):
             yield Label(NETWORK_MODE_LABEL)
             yield Select(settings_catalog.NETWORK_MODES,
                          value=value['network'], allow_blank=False, id='network')
+            yield Static(settings_catalog.NETWORK_HELP[value['network']], id='mode-description', classes='setting-help')
+            yield network_ui.comparison()
             if self.editing:
                 yield Static('Changing the network mode recreates the sandbox.', classes='setting-help')
         with Vertical(id='network-rules-setting'):
@@ -3775,7 +3777,7 @@ class SettingsForm(Screen):
             assigned = curlie_catalog.assigned(value.get('website_groups', {})) if self.editing else None
             yield NetworkRulesFields(value.get('allowlist', ''), selected['website_groups'], profile=profile,
                                     assigned=assigned)
-            if not self.native and self.editing and value['network'] == 'allowlist':
+            if not self.native and self.editing and value['network'] != 'unrestricted':
                 search = web_access.destinations(selected['web_access'])
                 if search:
                     yield Static(f'Current {WEB_SEARCH_LABEL} destinations · ' + ', '.join(
@@ -4138,13 +4140,16 @@ class SettingsForm(Screen):
         if not live_ui_owner(self):
             return
         mode = self.query_one('#network', Select).value
+        from .settings_catalog import NETWORK_HELP
+        self.query_one('#mode-description', Static).update(NETWORK_HELP[mode])
+        self.query_one('#network-rules-setting').display = mode != 'unrestricted'
+        self.query_one(WebsiteGroups).display = mode == 'allowlist'
         self.update_curlie_download_notice()
         if self.native:
             category = self.categories['network-settings']
             summary = (network_search_summary(mode, self.query_one('#' + self.primary + '-web-search', Checkbox).value)
                        if self.primary in WEB_SEARCH_OPTIONS else network_mode_label(mode))
             self.query_one('#network-section', Collapsible).title = category.label + ' · ' + summary
-            self.query_one('#network-rules-setting').display = mode == 'allowlist'
             return
         search = self.primary != 'opencode' and self.query_one('#web-enabled', Checkbox).value
         if self.primary == 'hermes':
@@ -4153,7 +4158,6 @@ class SettingsForm(Screen):
         self.query_one('#' + category.section, Collapsible).title = (
             category.label + ' · ' + network_search_summary(mode, search))
         self.query_one('#network-section', Collapsible).title = NETWORK_LABEL + ' · ' + network_mode_label(mode)
-        self.query_one('#network-rules-setting').display = mode == 'allowlist'
 
     def update_curlie_download_notice(self):
         if not live_ui_owner(self):
@@ -4242,7 +4246,7 @@ class SettingsForm(Screen):
             if key := WEB_SEARCH_OPTIONS.get(self.primary):
                 selected[key] = self.query_one('#' + self.primary + '-web-search', Checkbox).value
             draft['network'] = self.query_one('#network', Select).value
-            draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] == 'allowlist' else ''
+            draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] != 'unrestricted' else ''
             self.network_rules(draft['allowlist'])
             websites = self.query_one(WebsiteGroups)
             selected['website_groups'] = websites.selected()
@@ -4381,7 +4385,7 @@ class SettingsForm(Screen):
             choices = self.query_one(AdvisorChoices)
             draft['advisors'] = sandbox_advisors.validate({**draft.get('advisors', {}), 'providers': choices.selected()})
             draft['_advisor_imports'] = choices.imports()
-        draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] == 'allowlist' else ''
+        draft['allowlist'] = self.query_one('#allowlist', TextArea).text if draft['network'] != 'unrestricted' else ''
         # Local model ports are controlled by their labelled field; other rules stay intact.
         rules = [r for r in self.network_rules(draft['allowlist']) if r[0] != 'local-model.internal']
         from . import voice_input
@@ -4392,9 +4396,9 @@ class SettingsForm(Screen):
             if self.editing or self.defaults_mode:
                 actual = sandbox.choose_engine(draft['engine'], quiet=True)
                 sandbox.configure_local_gateway({'engine':actual, 'network':draft['network']}, draft['local_model_ports'], rules)
-        if draft['network'] == 'allowlist':
+        if draft['network'] != 'unrestricted':
             rules += [r for r in sandbox.parse_rules('\n'.join(provider_rules)) if r not in rules]
-        draft['allowlist'] = '\n'.join(f'{host}:{port}' for host,port in rules) if draft['network'] == 'allowlist' else ''
+        draft['allowlist'] = '\n'.join(f'{host}:{port}' for host,port in rules) if draft['network'] != 'unrestricted' else ''
         if not self.editing and not self.defaults_mode:
             self.validate_ssh_key(draft)
         sandbox.validate_env(draft['env_file'])
@@ -4437,7 +4441,7 @@ class SettingsForm(Screen):
             if self.primary in ('hermes', 'opencode'):
                 return None
             if mode == self.draft['network'] and (self.native or not self.query_one(WebAccessForm).has_changes(previous['web_access'])):
-                if mode == 'allowlist' and (self.primary not in WEB_SEARCH_OPTIONS or self.network_rules_changed()):
+                if mode != 'unrestricted' and (self.primary not in WEB_SEARCH_OPTIONS or self.network_rules_changed()):
                     text = self.query_one('#allowlist', TextArea).text
                     self.network_rules(text)
                     websites = self.query_one(WebsiteGroups)
@@ -4996,6 +5000,7 @@ class Cockpit(App):
     CollapsibleTitle { text-style: bold; }
     CollapsibleTitle:focus { text-style: bold underline; }
     Collapsible > Contents { padding: 1 3; }
+    SettingsWorkspace .network-comparison > Contents { padding: 1 0; }
     #local-provider > Contents { padding: 1 3 0 3; }
     #local-provider > CollapsibleTitle, #live-local-provider > CollapsibleTitle,
     #provider-controls > CollapsibleTitle { padding: 0 1 0 0; }
@@ -5587,7 +5592,7 @@ class Cockpit(App):
                 SandboxTable.action_cell(f'Alerts ({alert_count})') if alert_count else '',
                 *(activity.display(record.get('activity', {}).get(key)) for key in ('started', 'edited', 'created')),
                 (safe_text(', '.join(sources)) or 'Not configured') if agent == 'pi' else PRIMARY_AGENTS[agent],
-                'Restricted' if config.get('network', 'allowlist') == 'allowlist' else 'Unrestricted',
+                network_mode_label(config.get('network', 'allowlist')),
             )
             table.add_row(*(Text(cell, no_wrap=True) if isinstance(cell, str) and cell else cell for cell in cells),
                           height=SandboxTable.ROW_PITCH, key=record['name'])
@@ -6296,7 +6301,7 @@ class Cockpit(App):
 
                 if effect in ('restart', 'replace', 'gateway'):
                     self.push_screen(confirm_aws_installation(name, effect,
-                                                               restricted=sandbox.network_mode(current) == 'allowlist', on_choice=apply))
+                                                               restricted=sandbox.network_mode(current) != 'unrestricted', on_choice=apply))
                 else:
                     apply()
 

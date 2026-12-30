@@ -108,6 +108,16 @@ Flags override values from the file. Creation starts from built-in defaults.
 Add `--use-defaults` to start from the workstation defaults saved in Factory
 instead. Those defaults include their matching saved Web Search keys.
 
+Use `--network allowlist` (Restricted, the default), `--network public-web`
+(All public websites) or `--network unrestricted` (direct connections).
+The same values work in the `network` setting. Both gateway modes accept
+additional destinations. For example, to allow public websites and one
+private development server, run
+
+```sh
+ai-sandbox-factory create dev --workspace ./project --network public-web --allow-domain host.docker.internal:4280 --start
+```
+
 Fields accepted in the creation file:
 
 | Area | Fields |

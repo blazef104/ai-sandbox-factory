@@ -37,8 +37,23 @@ checked. Clear it to give an agent access to developer sites alone.
 
 Inspect the included categories to search the current local lists. A leading dot
 includes subdomains. Lists can refresh at creation. Allowed sites can receive
-uploads. **Allow unrestricted access…** also permits
-connections to reachable local services. This requires a separate confirmation.
+uploads. Open **Compare network modes** under Website access or Network mode.
+
+- **Restricted** uses the lists you select and any additional allowed destinations.
+- **All public websites** allows public HTTP on port 80 and HTTPS on port 443
+  through the gateway. Private services and other ports still require explicit
+  destinations. Sites can receive uploads. Category choices are inactive until
+  you switch back to Restricted.
+- **Unrestricted** also permits direct connections to reachable local services.
+  Simple setup asks for confirmation before removing the restrictions.
+
+The two gateway modes block direct internet connections, including SSH,
+database clients and UDP. Apps that ignore the proxy cannot reach the internet.
+Activity records destinations through the main gateway. HTTPS contents are private,
+and a tunnel may carry other protocols. Direct traffic in Unrestricted mode is
+invisible to Activity. Container isolation, managed credentials and configured
+command approvals still apply in all three modes.
+
 Hosted model services can receive prompts and relevant file content even with
 website access set to model connections only.
 
@@ -575,9 +590,8 @@ requires restarting the sandbox or reopening the client still needs that step
 before its tools or runtime change.
 
 With **Unrestricted** selected, project commands use ordinary network connections.
-Native clients keep their separate managed sign-in transport. Restricted sandboxes
-use the configured gateway; removing proxy variables does not grant direct external
-access. Profile services can communicate on their sandbox's private network.
+Native clients keep their separate managed sign-in transport. Both **Restricted**
+and **All public websites** require the gateway even if an app removes proxy variables. Profile services can communicate on their sandbox's private network.
 
 Reloading tools and instructions does not rewrite earlier chat messages. Engine,
 profile, workspace and seed-home choices are fixed for an existing sandbox; create

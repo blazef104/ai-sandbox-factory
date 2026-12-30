@@ -25,7 +25,7 @@ function sendReply(response, delta) {
 }
 
 function checkSandboxPrompt(messages, label) {
-  const steps = ['DEFAULT', 'CONNECTOR_ONLY', 'FIRST', 'UNRESTRICTED', 'RESTRICTED_AGAIN', 'SECOND', 'NONE'];
+  const steps = ['DEFAULT', 'CONNECTOR_ONLY', 'FIRST', 'PUBLIC_WEB', 'UNRESTRICTED', 'RESTRICTED_AGAIN', 'SECOND', 'NONE'];
   const systems = messages.filter(message => message.role === 'system');
   const system = systems.map(message => typeof message.content === 'string' ? message.content :
     message.content.map(part => part.text).join('\n')).join('\n');
@@ -39,7 +39,7 @@ function checkSandboxPrompt(messages, label) {
     return changed ?? initial ?? '';
   };
   const unrestricted = label === 'UNRESTRICTED';
-  const expectedAddon = ['FIRST', 'UNRESTRICTED', 'RESTRICTED_AGAIN'].includes(label) ? 'FIRST' :
+  const expectedAddon = ['FIRST', 'PUBLIC_WEB', 'UNRESTRICTED', 'RESTRICTED_AGAIN'].includes(label) ? 'FIRST' :
     label === 'SECOND' ? 'SECOND' : '';
   const expectedAlias = ['DEFAULT', 'NONE'].includes(label) ? '' : label === 'SECOND' ? 'second' : 'first';
   const matches = (text, regex) => [...text.matchAll(regex)].map(match => match[1]).join(',');
@@ -47,7 +47,7 @@ function checkSandboxPrompt(messages, label) {
     project: system.split('FACTORY PROJECT CONTEXT MARKER').length === 2,
     base: system.includes('You are'),
     currentSettings: sections.length === 2 && current.includes('replace older Factory settings'),
-    network: effective('Network') === (unrestricted ? 'Unrestricted' : 'Restricted'),
+    network: effective('Network') === (unrestricted ? 'Unrestricted' : label === 'PUBLIC_WEB' ? 'All public websites' : 'Restricted'),
     securityGuidance: matches(system, /^Network is (Restricted|Unrestricted)\b/gm) === 'Restricted',
     guidance: current.includes('allow the specific hostname or IP address and port') &&
       current.includes('host.docker.internal:PORT') && system.includes('/opt/sandbox/context.md'),
